@@ -321,6 +321,7 @@ const BCOL=[0xf3a7b8,0x9ad7e8,0xf6e2c8,0x8fa9d8,0xe6c49a];
 const bMats=BCOL.map(c=>new THREE.MeshLambertMaterial({color:c,map:winTex,emissive:0x998055,emissiveMap:winTex,emissiveIntensity:0.72}));
 const BOX=new THREE.BoxGeometry(1,1,1);
 const dummy=new THREE.Object3D();
+const tmpM=new THREE.Matrix4(),tmpV=new THREE.Vector3(),tmpP=new THREE.Vector3();
 function put(m,i,x,y,z,sx,sy,sz,ry){
   dummy.position.set(x,y,z); dummy.rotation.set(0,ry||0,0); dummy.scale.set(sx,sy,sz);
   dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix);
@@ -387,7 +388,7 @@ function add(s,bi,bj,d){ buckets[bi*GRID+bj].push({s,d}); }
       const w=rand(12,24),d=rand(12,24),h=rand(9,52),x=bx+rand(-9,9),z=bz+rand(-9,9);
       const g=Math.floor(Math.random()*5);
       add([S_B0,S_B1,S_B2,S_B3,S_B4][g],i,j,{x,y:h/2,z,sx:w,sy:h,sz:d});
-      buildings[i*GRID+j].push({x,z,hx:w/2+1.5,hz:d/2+1.5,h});
+      buildings[i*GRID+j].push({x,z,hx:w/2,hz:d/2,h});
       if(Math.random()<0.45) add(S_ROOF,i,j,{x,y:h+0.9,z,sx:w*0.35,sy:1.8,sz:d*0.35});
       if(Math.random()<0.42){
         const side=Math.random()<0.5;
@@ -1137,6 +1138,7 @@ function resetCar(){
 }
 let shake=0,clockT=0,lastT=performance.now(),started=false,paused=false;
 const tmpOff=new THREE.Vector3(),tmpDes=new THREE.Vector3(),tmpLook=new THREE.Vector3(),tmpCol=new THREE.Color();
+const tmpCamUp=new THREE.Vector3(),tmpCamFwd=new THREE.Vector3();
 function updateCar(dt){
   const C=CARS[carType];
   const s=clamp(input.steer+keyboardSteer(),-1,1);
@@ -1160,7 +1162,7 @@ function updateCar(dt){
   car.pos.x+=fx*car.v*dt*grip;car.pos.z+=fz*car.v*dt*grip;
   const slipT=car.steer*(drift?0.34:0.10)*clamp(av/18,0,1);
   car.slip=lerp(car.slip,slipT,1-Math.exp(-(drift?5:8)*dt));
-  const R=2.25;
+  const R=1.45;   // 车身半宽 1.05 + 少量余量；不再叠加隐形膨胀
   for(const b of boxesNear(car.pos.x,car.pos.z)){
     const nx=clamp(car.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(car.pos.z,b.z-b.hz,b.z+b.hz);
     let dx=car.pos.x-nx,dz=car.pos.z-nz,d2=dx*dx+dz*dz;
@@ -1194,7 +1196,7 @@ function updateCar(dt){
     camera.position.y+=Math.sin(clockT*10)*0.006*sp;
     tmpLook.set(car.pos.x+fx*40,1.28+sp*0.5,car.pos.z+fz*40);
     camera.lookAt(tmpLook);
-    camera.rotation.z=-car.steer*0.025*(0.4+sp*0.6);   // 轻微侧倾，强化转向反馈
+    camera.rotateZ(-car.steer*0.025*(0.4+sp*0.6));   // 局部叠加侧倾，不破坏 lookAt 姿态
     if(shake>0){camera.position.x+=rand(-1,1)*shake*0.4;camera.position.y+=rand(-1,1)*shake*0.25;shake-=dt*1.6;}
     nf=72+sp*14;
   }else{
@@ -1203,15 +1205,23 @@ function updateCar(dt){
     tmpDes.copy(car.pos).add(tmpOff);
     camera.position.lerp(tmpDes,1-Math.exp(-6.5*dt));
     if(shake>0){camera.position.x+=rand(-1,1)*shake;camera.position.y+=rand(-1,1)*shake*0.6;shake-=dt*1.6;}
+    // 相机穿楼：只做「水平拉近 + 保底高度」的一次性推出，绝不逐帧累加高度
     for(const b of boxesNear(camera.position.x,camera.position.z)){
-      if(camera.position.y<b.h&&camera.position.x>b.x-b.hx-1&&camera.position.x<b.x+b.hx+1&&
-         camera.position.z>b.z-b.hz-1&&camera.position.z<b.z+b.hz+1){
-        camera.position.lerp(car.pos,0.22);camera.position.y+=1.2;break;
+      if(camera.position.y<b.h&&camera.position.x>b.x-b.hx&&camera.position.x<b.x+b.hx&&
+         camera.position.z>b.z-b.hz&&camera.position.z<b.z+b.hz){
+        camera.position.lerp(car.pos,0.35);
+        camera.position.y=Math.max(camera.position.y,2.4);
+        break;
       }
     }
+    // 硬钳制：水平距离与高度都锁在跟车预算内，杜绝镜头飞到天上或钻进车底
+    const dx=camera.position.x-car.pos.x,dz=camera.position.z-car.pos.z,hd=Math.hypot(dx,dz)||1;
+    const lim=back*1.35,minD=3.5;
+    const cd=clamp(hd,minD,lim);
+    if(Math.abs(cd-hd)>0.01){camera.position.x=car.pos.x+dx/hd*cd;camera.position.z=car.pos.z+dz/hd*cd;}
+    camera.position.y=clamp(camera.position.y,1.9,up+2.5);
     tmpLook.set(fx*(ar<1?8:5),1.3,fz*(ar<1?8:5)).add(car.pos);
-    camera.lookAt(tmpLook);
-    camera.rotation.z=0;
+    camera.lookAt(tmpLook);   // lookAt 之后不再写 rotation.*，避免 Euler 重新分解把姿态翻掉
     nf=60+sp*13;
   }
   if(Math.abs(camera.fov-nf)>0.1){camera.fov=lerp(camera.fov,nf,1-Math.exp(-4*dt));camera.updateProjectionMatrix();}
@@ -1230,7 +1240,7 @@ function updateFoot(dt){
   const fx=-Math.sin(foot.yaw),fz=-Math.cos(foot.yaw);
   foot.pos.x+=fx*foot.v*dt;foot.pos.z+=fz*foot.v*dt;
   // 建筑推出（半径更小，能钻进车进不去的缝）
-  const R=0.85;
+  const R=0.62;
   for(const b of boxesNear(foot.pos.x,foot.pos.z)){
     const nx=clamp(foot.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(foot.pos.z,b.z-b.hz,b.z+b.hz);
     let dx=foot.pos.x-nx,dz=foot.pos.z-nz,d2=dx*dx+dz*dz;
@@ -1253,14 +1263,13 @@ function updateFoot(dt){
     camera.position.set(foot.pos.x,1.62+Math.abs(Math.sin(foot.bob))*0.035,foot.pos.z);
     tmpLook.set(foot.pos.x+fx*24,1.58,foot.pos.z+fz*24);
     camera.lookAt(tmpLook);
-    camera.rotation.z=-s*0.02;
+    camera.rotateZ(-s*0.02);
     nf=72;
   }else{
     tmpOff.set(0,3.4,7.4).applyAxisAngle(YAX,foot.yaw);
     tmpDes.copy(foot.pos).add(tmpOff);
     camera.position.lerp(tmpDes,1-Math.exp(-6*dt));
     tmpLook.set(fx*3,1.5,fz*3).add(foot.pos);camera.lookAt(tmpLook);
-    camera.rotation.z=0;
     nf=64;
   }
   if(Math.abs(camera.fov-nf)>0.2){camera.fov=lerp(camera.fov,nf,1-Math.exp(-4*dt));camera.updateProjectionMatrix();}
@@ -1391,6 +1400,11 @@ window.NC_DEBUG=()=>({
   traffic:traffic.length,cops:wanted>0?clamp(wanted+1,2,6):0,started,cash,car:CARS[carType].name,
   mode,view,wheelAng:+wheelAng.toFixed(1),steer:+input.steer.toFixed(2),
   camY:+camera.position.y.toFixed(2),fov:+camera.fov.toFixed(1),cockpit:$('cockpit').className,
+  camRot:[+camera.rotation.x.toFixed(3),+camera.rotation.y.toFixed(3),+camera.rotation.z.toFixed(3)],
+  upY:+tmpCamUp.set(0,1,0).applyQuaternion(camera.quaternion).y.toFixed(3),
+  fwdY:+tmpCamFwd.set(0,0,-1).applyQuaternion(camera.quaternion).y.toFixed(3),
+  camPos:camera.position.toArray().map(v=>+v.toFixed(1)),
+  camDist:+camera.position.distanceTo(car.pos).toFixed(1),
   pickCount,nearCar,nav:navTarget()?{label:navTarget().label,p:navTarget().p.toArray()}:null,
   guideOn:guide.g.visible,arrows:guideArrows.count
 });
@@ -1401,6 +1415,23 @@ window.NC_EXIT=()=>toggleExit();
 window.NC_PICK=()=>{const q=pickups.find(o=>!o.got);return q?[q.x,q.z]:null;};
 window.NC_CARPOS=i=>traffic[i]&&!traffic[i].dead?traffic[i].p.toArray():null;
 window.NC_GRAB=i=>enterCar(i);
+window.NC_BOXCHECK=()=>{
+  const ids=[S_B0,S_B1,S_B2,S_B3,S_B4],out=[];
+  let n=0;
+  for(const si of ids){
+    const m=streams[si].mesh,cnt=streams[si].n;
+    tmpM.fromArray(m.instanceMatrix.array,0);
+    for(let k=0;k<cnt&&n<12;k++){
+      m.getMatrixAt(k,tmpM);
+      tmpV.setFromMatrixScale(tmpM);tmpP.setFromMatrixPosition(tmpM);
+      const b=buildings.flat().find(q=>Math.abs(q.x-tmpP.x)<0.01&&Math.abs(q.z-tmpP.z)<0.01);
+      if(b)out.push({visW:+tmpV.x.toFixed(2),colW:+(b.hx*2).toFixed(2),
+        visH:+tmpV.y.toFixed(2),colH:+b.h.toFixed(2),r:1.45});
+      n++;
+    }
+  }
+  return out;
+};
 window.NC_TIME=t=>{timeOfDay=t;};
 window.NC_JOB=t=>startJob(t);
 window.NC_CLEAR=()=>{wanted=0;bust=0;escapeT=0;despawnCops();};
