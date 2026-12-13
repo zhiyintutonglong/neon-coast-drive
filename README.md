@@ -1,3 +1,4 @@
-# NEON COAST
+# NEON COAST 2
 
-A tiny low-poly 3D driving game. Open the Pages URL to play.
+20x20 streets, wanted stars, police chase, realtime day/night.
+Open the Pages URL on your phone to play.
