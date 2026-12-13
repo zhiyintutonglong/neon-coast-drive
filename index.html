@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 2 · 霓虹海岸：通缉之城</title>
+<title>NEON COAST 2.5 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -33,9 +33,19 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 #mSub{font-size:11px;opacity:.85;margin-top:3px;font-variant-numeric:tabular-nums}
 #mBar{height:3px;background:rgba(255,255,255,.16);border-radius:3px;margin-top:7px;overflow:hidden}
 #mFill{height:100%;width:100%;background:linear-gradient(90deg,#7ef0ff,#ffde7a);transition:width .2s}
+#nav{position:absolute;top:82px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:9px;padding:7px 14px;border-radius:20px;background:linear-gradient(145deg,rgba(10,40,60,.82),rgba(10,14,34,.72));border:1.5px solid rgba(126,240,255,.6);box-shadow:0 0 22px rgba(80,220,255,.35)}
+#nav.show{display:flex}
+#navArrow{font-size:22px;color:#7ef0ff;text-shadow:0 0 12px rgba(80,230,255,.9);line-height:1;display:inline-block;transform-origin:50% 50%}
+#navTxt{font-size:12px;font-weight:800;letter-spacing:.5px;font-variant-numeric:tabular-nums;color:#dff8ff}
+#navDist{font-size:11px;color:#ffd45e;font-weight:800}
+#guide{position:absolute;display:none;flex-direction:column;align-items:center;gap:2px;padding:8px 10px;border-radius:16px;background:linear-gradient(145deg,rgba(40,18,60,.85),rgba(12,14,36,.75));border:2px solid rgba(255,212,94,.8);box-shadow:0 0 26px rgba(255,190,80,.45);transform:translate(-50%,-50%)}
+#guide.show{display:flex}
+#guideArrow{font-size:30px;line-height:1;color:#ffd45e;text-shadow:0 0 16px rgba(255,190,60,.9);transform-origin:50% 50%}
+#guideTxt{font-size:11px;font-weight:800;color:#fff2d0;white-space:nowrap}
+#guideDist{font-size:11px;font-weight:800;color:#ffd45e;font-variant-numeric:tabular-nums}
 #mapWrap{position:absolute;top:12px;right:12px;width:126px;height:126px;border-radius:50%;overflow:hidden;border:2px solid rgba(126,240,255,.45);box-shadow:0 0 22px rgba(60,220,255,.22),inset 0 0 20px rgba(0,0,0,.45)}
 #map{width:100%;height:100%;display:block;background:rgba(9,14,34,.72)}
-#toast{position:absolute;top:26%;left:50%;transform:translate(-50%,-12px);padding:12px 22px;border-radius:16px;font-size:17px;font-weight:800;letter-spacing:.5px;text-align:center;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;color:#fff;text-shadow:0 0 16px rgba(255,120,190,.7);background:linear-gradient(145deg,rgba(40,20,60,.72),rgba(12,14,36,.6));border:1px solid rgba(255,150,220,.3);max-width:90vw}
+#toast{position:absolute;top:34%;left:50%;transform:translate(-50%,-12px);padding:12px 22px;border-radius:16px;font-size:17px;font-weight:800;letter-spacing:.5px;text-align:center;opacity:0;transition:opacity .35s,transform .35s;white-space:nowrap;color:#fff;text-shadow:0 0 16px rgba(255,120,190,.7);background:linear-gradient(145deg,rgba(40,20,60,.72),rgba(12,14,36,.6));border:1px solid rgba(255,150,220,.3);max-width:90vw}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #ctrl{position:absolute;inset:0;pointer-events:none}
 .btn{position:absolute;pointer-events:auto;display:flex;align-items:center;justify-content:center;border-radius:50%;font-weight:800;color:#fff;border:1.5px solid rgba(255,255,255,.28);background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.05));backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;transition:transform .08s,background .12s;line-height:1.1;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.3)}
@@ -45,20 +55,24 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 #wheel{left:18px;bottom:20px;width:148px;height:148px;border-radius:50%;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.06),rgba(255,255,255,.015) 62%,rgba(126,240,255,.16));border:2px solid rgba(126,240,255,.4);pointer-events:auto;touch-action:none;position:absolute}
 #wheelKnob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:linear-gradient(145deg,rgba(126,240,255,.5),rgba(30,80,140,.5));border:2px solid rgba(255,255,255,.5);box-shadow:0 0 18px rgba(80,220,255,.4)}
 #wheelMark{position:absolute;left:50%;top:8px;width:2px;height:20px;margin-left:-1px;background:rgba(255,255,255,.5);border-radius:2px}
-.mini{width:48px;height:48px;font-size:10px;flex-direction:column;gap:2px;letter-spacing:.5px}
+.mini{width:46px;height:46px;font-size:10px;flex-direction:column;gap:2px;letter-spacing:.5px}
 .mini span{font-size:15px;font-weight:400}
 #bDrift{right:24px;bottom:134px}
-#bReset{right:80px;bottom:128px}
-#bJob{right:18px;top:152px}
-#bCar{right:74px;top:152px}
-#bTime{right:130px;top:152px}
-#bSound{right:18px;top:208px}
-#bFull{right:74px;top:208px}
+#bReset{right:76px;bottom:128px}
+#bJob{right:18px;top:150px}
+#bCar{right:70px;top:150px}
+#bExit{right:122px;top:150px}
+#bCancel{right:18px;top:202px}
+#bTime{right:70px;top:202px}
+#bSound{right:122px;top:202px}
+#bFull{right:18px;top:254px}
+#enterHint{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);display:none;padding:9px 18px;border-radius:20px;font-size:13px;font-weight:800;letter-spacing:1px;color:#101c2c;background:linear-gradient(120deg,#7ef0ff,#ffd67a);box-shadow:0 6px 24px rgba(120,230,255,.5);pointer-events:auto;touch-action:manipulation}
+#enterHint.show{display:block}
 #hint{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);font-size:10px;opacity:.42;letter-spacing:.5px;white-space:nowrap}
 #start{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 38%,rgba(90,40,110,.55),rgba(8,10,28,.92) 68%);backdrop-filter:blur(3px);padding:24px}
 #logo{font-size:clamp(32px,7.5vw,60px);font-weight:900;letter-spacing:5px;background:linear-gradient(180deg,#fff3d6 0%,#ff9f7a 42%,#ff5fa8 72%,#7de8ff 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 24px rgba(255,90,160,.45));line-height:1.1}
 #sub{font-size:13px;letter-spacing:6px;margin-top:8px;color:#8fe9ff;text-shadow:0 0 16px rgba(80,220,255,.6)}
-#start .desc{margin-top:20px;font-size:12px;line-height:1.9;opacity:.82;max-width:360px}
+#start .desc{margin-top:20px;font-size:12px;line-height:1.9;opacity:.82;max-width:370px}
 #startBtn{margin-top:24px;pointer-events:auto;padding:15px 52px;border-radius:40px;font-size:17px;font-weight:800;letter-spacing:3px;color:#10132b;background:linear-gradient(120deg,#7ef0ff,#ffd67a);border:none;box-shadow:0 8px 30px rgba(120,230,255,.4);touch-action:manipulation}
 #startBtn:active{transform:scale(.96)}
 #legal{position:absolute;bottom:12px;font-size:9px;opacity:.38;line-height:1.6;max-width:92vw}
@@ -68,22 +82,24 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
  #wheelKnob{width:46px;height:46px;margin:-23px 0 0 -23px}
  #gas{width:82px;height:82px;right:12px;bottom:16px}
  #brake{width:66px;height:66px;right:98px;bottom:20px}
- .mini{width:42px;height:42px;font-size:9px}
- #bDrift{right:14px;bottom:110px}
- #bReset{right:62px;bottom:106px}
- #bJob{right:10px;top:202px}#bCar{right:58px;top:202px}#bTime{right:106px;top:202px}
- #bSound{right:10px;top:250px}#bFull{right:58px;top:250px}
+ .mini{width:40px;height:40px;font-size:9px}
+ #bDrift{right:14px;bottom:110px}#bReset{right:60px;bottom:106px}
+ #bJob{right:10px;top:196px}#bCar{right:54px;top:196px}#bExit{right:98px;top:196px}
+ #bCancel{right:10px;top:244px}#bTime{right:54px;top:244px}#bSound{right:98px;top:244px}
+ #bFull{right:10px;top:292px}
  #mapWrap{width:96px;height:96px}
  #panelL{width:110px;left:10px;top:10px}
  #spd{font-size:28px}
  #mission{min-width:150px;top:10px;padding:6px 10px}
+ #nav{top:76px}
+ #enterHint{bottom:110px}
  #hint{display:none}
 }
 @media (max-height:420px){
  #wheel{width:120px;height:120px}#gas{width:84px;height:84px}#brake{width:64px;height:64px}
- #mapWrap{width:96px;height:96px}.mini{width:42px;height:42px}
- #bJob,#bCar,#bTime{top:118px}#bSound,#bFull{top:168px}
- #panelL{width:112px}#spd{font-size:26px}
+ #mapWrap{width:96px;height:96px}.mini{width:40px;height:40px}
+ #bJob,#bCar,#bExit{top:116px}#bCancel,#bTime,#bSound{top:162px}#bFull{top:208px}
+ #panelL{width:112px}#spd{font-size:26px}#nav{top:78px}
 }
 </style>
 </head>
@@ -97,6 +113,8 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
     <div id="bustWrap" class="glass"><div id="bustTxt">警方包围中</div><div id="bustBar"><div id="bustFill"></div></div></div>
   </div>
   <div id="mission" class="glass"><div id="mTitle">自由巡航</div><div id="mSub">点「接单」开始任务</div><div id="mBar"><div id="mFill"></div></div></div>
+  <div id="nav"><span id="navArrow">▲</span><span id="navTxt">目标</span><span id="navDist">0m</span></div>
+  <div id="guide"><span id="guideArrow">➤</span><span id="guideTxt">目标方向</span><span id="guideDist">0m</span></div>
   <div id="mapWrap"><canvas id="map" width="252" height="252"></canvas></div>
   <div id="toast"></div>
   <div id="ctrl">
@@ -107,16 +125,19 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
     <div id="bReset" class="btn mini"><span>⟲</span>重置</div>
     <div id="bJob" class="btn mini"><span>◎</span>接单</div>
     <div id="bCar" class="btn mini"><span>▣</span>换车</div>
+    <div id="bExit" class="btn mini"><span>☻</span>下车</div>
+    <div id="bCancel" class="btn mini"><span>⊘</span>弃单</div>
     <div id="bTime" class="btn mini"><span>◷</span>时间</div>
     <div id="bSound" class="btn mini"><span>♪</span>声音</div>
     <div id="bFull" class="btn mini"><span>⛶</span>全屏</div>
   </div>
-  <div id="hint">横屏更佳 · 方向盘 / WASD · 空格漂移 · R 重置 · T 时间</div>
+  <div id="enterHint">上车</div>
+  <div id="hint">横屏更佳 · 方向盘/WASD · 空格漂移 · R 重置 · T 时间 · E 上下车</div>
 </div>
 <div id="start">
   <div id="logo">NEON COAST</div>
-  <div id="sub">通缉之城 · 20×20 街区</div>
-  <div class="desc">20×20 街区的海湾大城，昼夜实时流转。<br>撞车、飙车、惹麻烦会涨通缉星，警车会来真的。<br>计时赛、送客、逃亡三类任务，也可以只是兜风。</div>
+  <div id="sub">自由之城 · 20×20 街区</div>
+  <div class="desc">20×20 海湾大城，昼夜实时流转。<br>随时下车步行、抢任意一辆车，通缉中也能接单。<br>目标有冲天光柱、地面箭头与边缘指向，绝不会迷路。</div>
   <button id="startBtn">开始驾驶</button>
   <div id="legal">独立原创的粉丝风格练习作品，与 Rockstar Games / Take-Two Interactive 无任何关联、未获认可。<br>全部画面与音效由代码实时生成，无外部素材。</div>
 </div>
@@ -400,7 +421,9 @@ const CARS=[
  {name:'越野皮卡',color:0xf0c060,vmax:38,acc:23,turn:0.88,type:2}
 ];
 const car={pos:new THREE.Vector3(RC(GRID),0,0),yaw:0,v:0,steer:0,slip:0,stuck:0,hitCool:0};
-let carType=0;
+let carType=0, mode='drive';
+const foot={pos:new THREE.Vector3(),yaw:0,v:0,bob:0};
+let person=null,nearCar=-1;
 function makeCar(color,type,full){
   const g=new THREE.Group();
   const body=new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(0.16)});
@@ -433,6 +456,63 @@ function setCar(t){
   carGroup=makeCar(c.color,c.type,true); carGroup.position.copy(car.pos); scene.add(carGroup);
 }
 setCar(0);
+function makePerson(){
+  const g=new THREE.Group();
+  const skin=new THREE.MeshLambertMaterial({color:0xf0c49a,emissive:0x38261a});
+  const shirt=new THREE.MeshLambertMaterial({color:0x3de0d0,emissive:0x0d3a36});
+  const pant=new THREE.MeshLambertMaterial({color:0x28304e});
+  const A=(x,y,z,sx,sy,sz,m)=>{const q=new THREE.Mesh(BOX,m);q.position.set(x,y,z);q.scale.set(sx,sy,sz);g.add(q);return q;};
+  A(0,1.55,0,0.42,0.42,0.42,skin);
+  A(0,0.98,0,0.62,0.78,0.36,shirt);
+  A(-0.42,0.98,0,0.2,0.68,0.26,skin); A(0.42,0.98,0,0.2,0.68,0.26,skin);
+  g.userData.legs=[A(-0.17,0.3,0,0.24,0.62,0.28,pant),A(0.17,0.3,0,0.24,0.62,0.28,pant)];
+  const sh=new THREE.Mesh(new THREE.PlaneGeometry(1.1,1.1),MAT.shadow);
+  sh.rotation.x=-Math.PI/2;sh.position.y=0.06;g.add(sh);
+  g.visible=false; scene.add(g); return g;
+}
+person=makePerson();
+// car.pos 始终是「玩家所在位置」；步行时自己的车停在 parked
+const parked=new THREE.Vector3(); let parkedYaw=0;
+function exitCar(){
+  if(mode==='foot')return;
+  parked.copy(car.pos); parkedYaw=car.yaw;
+  mode='foot';
+  foot.pos.set(car.pos.x+Math.cos(car.yaw)*3.0,0,car.pos.z-Math.sin(car.yaw)*3.0);
+  foot.yaw=car.yaw; foot.v=0;
+  car.pos.copy(foot.pos); car.v=0;
+  carGroup.position.copy(parked); carGroup.rotation.set(0,parkedYaw,0);
+  person.visible=true; person.position.copy(foot.pos); person.rotation.set(0,foot.yaw,0);
+  tmpOff.set(0,3.4,7.4).applyAxisAngle(YAX,foot.yaw);
+  camera.position.copy(foot.pos).add(tmpOff);
+  camera.lookAt(foot.pos.x,1.4,foot.pos.z);
+  $('bExit').style.background='linear-gradient(145deg,rgba(255,210,120,.42),rgba(120,80,20,.28))';
+  toast('下车步行 · 靠近任意车辆可上车（或点「下车」回自己车）',2.8);
+}
+function enterCar(idx){
+  if(mode==='drive')return;
+  if(idx>=0){
+    const o=traffic[idx];
+    car.pos.copy(o.p); car.yaw=o.yaw; car.v=0;
+    carType=Math.floor(Math.random()*3);
+    o.dead=true;   // 从交通流里移除
+    setCar(carType);
+    toast('上车 · '+CARS[carType].name+'（顺来的）',2.2);
+    addWanted(1,'偷车');
+  }else{
+    car.pos.copy(parked); car.yaw=parkedYaw; car.v=0;
+    carGroup.position.copy(parked); carGroup.rotation.set(0,parkedYaw,0);
+    toast('回到自己的车',1.6);
+  }
+  mode='drive'; person.visible=false; nearCar=-1;
+  $('bExit').style.background='';
+  $('enterHint').classList.remove('show');
+}
+function toggleExit(){
+  if(mode==='drive'){exitCar();return;}
+  if(nearCar>=0){enterCar(nearCar);return;}
+  if(foot.pos.distanceToSquared(parked)<49){enterCar(-1);return;}
+  toast('先走近一辆车再上车',1.6);
+}
 
 /* ---------- 交通 AI（实例化渲染） ---------- */
 const TC=[0xf0e0c0,0x9fb8e8,0xe8a0a0,0x9fd8b0,0xf2c46e,0xb9a8d8,0xd8d8e0,0x88c8d0];
@@ -457,6 +537,12 @@ function placeTraffic(o){
 function updateTraffic(dt){
   for(let i=0;i<traffic.length;i++){
     const o=traffic[i];
+    if(o.dead){
+      put(tBody,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
+      put(tTop,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
+      put(tTail,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
+      continue;
+    }
     o.s+=o.spd*dt; o.turnCool-=dt;
     if(o.s>EXT+18)o.s=-EXT-18; if(o.s<-EXT-18)o.s=EXT+18;
     // 到路口按概率转向：把「另一轴」坐标转成新的行进轴坐标
@@ -478,7 +564,7 @@ function updateTraffic(dt){
       const rel=Math.abs(car.v-o.spd);
       car.v*=0.62; o.spd*=0.7;
       if(car.hitCool<=0){ shake=0.3; beep(130,0.16); car.hitCool=0.5;
-        if(rel>7)addWanted(1,'撞车');
+        if(rel>7&&mode==='drive')addWanted(1,'撞车');
       }
     }
     put(tBody,i,o.p.x,0.68,o.p.z,2.1,0.62,4.4,o.yaw);
@@ -570,6 +656,8 @@ function updateCops(dt){
 function busted(){
   const fine=Math.round(cash*0.3); cash=Math.max(0,cash-fine);
   wanted=0;bust=0;escapeT=0;despawnCops();
+  if(mode==='foot'){mode='drive';person.visible=false;parked.set(RC(GRID),0,0);parkedYaw=0;
+    $('bExit').style.background='';$('enterHint').classList.remove('show');}
   car.pos.set(RC(GRID),0,0);car.yaw=0;car.v=0;carGroup.position.copy(car.pos);
   if(job.type==='escape')finishEscape(false);
   toast('被捕 · 罚款 $'+fine+' · 已放回海边',3.2); beep(180,0.4);
@@ -580,7 +668,7 @@ const puffs=new THREE.InstancedMesh(BOX,MAT.puff,24);
 puffs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);puffs.frustumCulled=false;puffs.count=0;scene.add(puffs);
 const puffArr=[];
 function updatePuffs(dt){
-  if((input.drift||keys[' '])&&Math.abs(car.v)>14&&Math.random()<0.4){
+  if(mode==='drive'&&(input.drift||keys[' '])&&Math.abs(car.v)>14&&Math.random()<0.4){
     puffArr.push({x:car.pos.x+rand(-1,1),y:0.4,z:car.pos.z+rand(-1,1),t:0,s:rand(0.7,1.5)});
   }
   let n=0;
@@ -616,7 +704,6 @@ function placeGate(i){
   gate.position.copy(p); gate.rotation.y=Math.atan2(nx.x-p.x,nx.z-p.z); gate.visible=true;
 }
 function startJob(type){
-  if(wanted>0&&type!=='free'&&type!=='escape'){toast('先甩掉警察再接单',1.8);return;}
   gate.visible=false;marker.visible=false;
   if(type==='race'){
     job={type:'race',idx:0,time:60,elapsed:0};placeGate(0);toast('计时赛 · 穿越全城 9 道门',2.4);
@@ -665,6 +752,151 @@ function updateJob(dt){
     if(job.time<=0){finishEscape(false);wanted=0;despawnCops();return;}
     if(wanted===0){finishEscape(true);return;}
   }else if(job.type==='finish'){job.time-=dt;if(job.time<=0)startJob('free');}
+}
+
+/* ---------- 显眼导航系统 ----------
+   三层冗余：冲天光柱（超远可见）+ 地面流动箭头带（贴路网）
+   + 屏幕边缘方向指示器（目标出画时）+ 顶部方向条 + 小地图连线   */
+function playerPos(){ return mode==='foot'?foot.pos:car.pos; }
+function navTarget(){
+  if(job.type==='race'&&gate.visible)return {p:gate.position,label:'CHECKPOINT',color:'#7ef0ff',hex:0x7ef0ff};
+  if(job.type==='taxi'&&marker.visible)return {p:marker.position,
+    label:job.phase==='pickup'?'接乘客':'送达目的地',color:job.phase==='pickup'?'#ffd45e':'#63ffa0',
+    hex:job.phase==='pickup'?0xffd45e:0x63ffa0};
+  if(job.type==='escape'&&wanted>0){
+    // 逃亡任务给「远离警车」的指引：指向最近警车的反方向
+    let best=1e9,bp=null;
+    for(const o of cops)if(o.active){const d=o.p.distanceToSquared(playerPos());if(d<best){best=d;bp=o.p;}}
+    if(bp){tmpNav.set(playerPos().x*2-bp.x,0,playerPos().z*2-bp.z);
+      return {p:tmpNav,label:'逃离警车',color:'#ff8a8a',hex:0xff6a6a};}
+  }
+  return null;
+}
+const tmpNav=new THREE.Vector3();
+const guide=(()=>{
+  const g=new THREE.Group();
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(6.5,4.2,240,12,1,true),
+    new THREE.ShaderMaterial({transparent:true,depthWrite:false,depthTest:false,side:THREE.DoubleSide,fog:false,
+      uniforms:{uCol:{value:new THREE.Color(0x7ef0ff)},uT:{value:0},uA:{value:1}},
+      vertexShader:'varying float vY; void main(){vY=uv.y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader:'varying float vY; uniform vec3 uCol; uniform float uT,uA; void main(){float a=pow(vY,1.3)*0.62+0.16; a*=0.78+0.22*sin(uT*3.0+vY*14.0); gl_FragColor=vec4(uCol,a*uA);}'}));
+  beam.position.y=120; beam.renderOrder=8; g.add(beam);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(4.4,0.24,6,28),new THREE.MeshBasicMaterial({color:0x7ef0ff,fog:false}));
+  ring.rotation.x=Math.PI/2; ring.position.y=0.4; g.add(ring);
+  const ring2=new THREE.Mesh(new THREE.TorusGeometry(6.6,0.12,6,28),new THREE.MeshBasicMaterial({color:0x7ef0ff,fog:false,transparent:true,opacity:0.6}));
+  ring2.rotation.x=Math.PI/2; ring2.position.y=0.4; g.add(ring2);
+  const arrow=new THREE.Mesh(new THREE.ConeGeometry(1.9,3.6,4),new THREE.MeshBasicMaterial({color:0x7ef0ff,fog:false}));
+  arrow.rotation.x=Math.PI; arrow.position.y=13; g.add(arrow);
+  const halo=new THREE.Mesh(new THREE.OctahedronGeometry(9,0),
+    new THREE.MeshBasicMaterial({color:0x7ef0ff,fog:false,transparent:true,opacity:0.85,depthTest:false}));
+  halo.position.y=78; halo.renderOrder=9; g.add(halo);
+  g.visible=false; scene.add(g);
+  return {g,beam,ring,ring2,arrow,halo};
+})();
+const ARROW_N=26;
+const arrowGeo=(()=>{
+  const g=new THREE.BufferGeometry();
+  const v=new Float32Array([-1.1,0,1.2, 1.1,0,1.2, 0,0,-1.4,  -1.1,0,1.2, 0,0,-1.4, -1.1,0.35,1.2,
+                            1.1,0,1.2, 1.1,0.35,1.2, 0,0,-1.4]);
+  g.setAttribute('position',new THREE.BufferAttribute(v,3));g.computeVertexNormals();return g;
+})();
+const guideArrows=new THREE.InstancedMesh(arrowGeo,new THREE.MeshBasicMaterial({color:0x7ef0ff,side:THREE.DoubleSide,fog:false,transparent:true,opacity:0.9}),ARROW_N);
+guideArrows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);guideArrows.frustumCulled=false;guideArrows.count=0;scene.add(guideArrows);
+const tmpProj=new THREE.Vector3();
+function updateGuide(dt){
+  const t=navTarget(),p=playerPos();
+  if(!t){guide.g.visible=false;guideArrows.count=0;$('nav').classList.remove('show');$('guide').classList.remove('show');return;}
+  guide.g.visible=true; guide.g.position.copy(t.p);
+  const col=tmpCol.set(t.hex);
+  guide.beam.material.uniforms.uCol.value.copy(col);
+  guide.beam.material.uniforms.uT.value=clockT;
+  guide.beam.material.uniforms.uA.value=clamp((p.distanceTo(t.p)-25)/45,0.12,1);
+  guide.ring.material.color.copy(col);guide.ring2.material.color.copy(col);
+  guide.arrow.material.color.copy(col);guide.halo.material.color.copy(col);
+  guide.halo.rotation.y+=dt*1.2;guide.halo.rotation.z+=dt*0.5;
+  guide.halo.material.opacity=0.6+Math.sin(clockT*3)*0.3;
+  guide.ring.rotation.z+=dt*0.8; guide.ring2.rotation.z-=dt*0.5;
+  guide.arrow.position.y=13+Math.sin(clockT*2.4)*2.2; guide.arrow.rotation.y+=dt*1.5;
+  const pulse=1+Math.sin(clockT*3)*0.09; guide.ring.scale.setScalar(pulse);
+  guideArrows.material.color.copy(col);
+  // 曼哈顿贴路网路径：先靠到最近横向道路，再沿路到目标 x，最后到目标 z
+  let rz=-1e9,bd=1e9;
+  for(let k=1;k<GRID;k++){const d=Math.abs(p.z-RC(k));if(d<bd){bd=d;rz=RC(k);}}
+  const pts=[[p.x,p.z],[p.x,rz],[t.p.x,rz],[t.p.x,t.p.z]];
+  const seg=[[0,1],[1,2],[2,3]];
+  let total=0;const lens=[];
+  for(const [a,b] of seg){const L=Math.hypot(pts[b][0]-pts[a][0],pts[b][1]-pts[a][1]);lens.push(L);total+=L;}
+  let n=0;
+  const flow=(clockT*13)%Math.max(total/ARROW_N,0.001);
+  for(let k=0;k<ARROW_N&&n<ARROW_N;k++){
+    let dist=flow+k*(total/ARROW_N),si=0,acc=0;
+    while(si<seg.length-1&&acc+lens[si]<dist){acc+=lens[si];si++;}
+    if(lens[si]<0.001)continue;
+    const f=clamp((dist-acc)/lens[si],0,1),[a,b]=seg[si];
+    const x=lerp(pts[a][0],pts[b][0],f),z=lerp(pts[a][1],pts[b][1],f);
+    const dx=pts[b][0]-pts[a][0],dz=pts[b][1]-pts[a][1];
+    put(guideArrows,n,x,0.62,z,1.7,1,1.7,Math.atan2(-dx,-dz)); n++;
+  }
+  guideArrows.count=n;guideArrows.instanceMatrix.needsUpdate=true;
+  // 顶部方向条：箭头相对车头/人物朝向
+  const dx=t.p.x-p.x,dz=t.p.z-p.z,dist=Math.hypot(dx,dz);
+  const heading=mode==='foot'?foot.yaw:car.yaw;
+  const rel=Math.atan2(dx,-dz)-heading;
+  $('nav').classList.add('show');
+  $('navTxt').textContent=t.label; $('navDist').textContent=Math.round(dist)+'m';
+  $('navArrow').style.transform='rotate('+(rel*180/Math.PI)+'deg)';
+  $('nav').style.borderColor=t.color; $('navArrow').style.color=t.color;
+  // 屏幕边缘指示器：目标出画（或在相机后方）时贴边显示
+  camera.updateMatrixWorld();
+  tmpProj.set(t.p.x,8,t.p.z).project(camera);
+  let sx=tmpProj.x,sy=tmpProj.y;
+  const behind=tmpProj.z>1;
+  if(behind){sx=-sx;sy=-sy;}
+  const off=behind||Math.abs(sx)>0.88||Math.abs(sy)>0.84;
+  if(off){
+    const a=Math.atan2(-sy,sx),len=Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a)))||1;
+    const nx=Math.cos(a)/len*0.78,ny=-Math.sin(a)/len*0.72;
+    $('guide').classList.add('show');
+    $('guide').style.left=(50+nx*46)+'%';$('guide').style.top=(50+ny*44)+'%';
+    $('guide').style.borderColor=t.color;
+    $('guideArrow').style.transform='rotate('+(a*180/Math.PI)+'deg)';
+    $('guideArrow').style.color=t.color;
+    $('guideTxt').textContent=t.label;$('guideDist').textContent=Math.round(dist)+'m';
+  }else $('guide').classList.remove('show');
+}
+
+/* ---------- 自由漫游内容：收集品与加速板 ---------- */
+const pickups=[];
+const pickMesh=new THREE.InstancedMesh(new THREE.OctahedronGeometry(1.1,0),
+  new THREE.MeshBasicMaterial({color:0xffd45e,fog:false}),60);
+pickMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);pickMesh.frustumCulled=false;scene.add(pickMesh);
+const boostMesh=new THREE.InstancedMesh(BOX,new THREE.MeshBasicMaterial({color:0x63ffd0,fog:false,transparent:true,opacity:0.75}),30);
+boostMesh.frustumCulled=false;scene.add(boostMesh);
+for(let i=0;i<60;i++){
+  const a=rand(0,TAU),r=rand(40,EXT-40);
+  pickups.push({x:Math.cos(a)*r,z:Math.sin(a)*r,got:false,t:rand(0,6)});
+}
+const boosts=[];
+for(let i=0;i<30;i++){const k=1+Math.floor(Math.random()*(GRID-1));boosts.push({x:RC(k)+rand(-4,4),z:rand(-EXT+30,EXT-30)});}
+for(let i=0;i<boosts.length;i++)put(boostMesh,i,boosts[i].x,0.22,boosts[i].z,5,0.16,2.2);
+boostMesh.instanceMatrix.needsUpdate=true;
+let pickCount=0;
+function updatePickups(dt){
+  const p=playerPos();let n=0;
+  for(const o of pickups){
+    if(o.got)continue;o.t+=dt;
+    if(n<60)put(pickMesh,n,o.x,2.1+Math.sin(o.t*2)*0.6,o.z,1,1,1,o.t*1.6);n++;
+    const dx=p.x-o.x,dz=p.z-o.z;
+    if(dx*dx+dz*dz<(mode==='foot'?4:9)){
+      o.got=true;pickCount++;cash+=25;beep(1180,0.12);
+      toast('拾取 +$25  ('+pickCount+'/60)',1.3);
+    }
+  }
+  pickMesh.count=n;pickMesh.instanceMatrix.needsUpdate=true;
+  if(mode==='drive')for(const b of boosts){
+    const dx=p.x-b.x,dz=p.z-b.z;
+    if(dx*dx+dz*dz<14&&car.v>0){car.v=Math.min(car.v+16,CARS[carType].vmax*1.25);beep(720,0.1);}
+  }
 }
 
 /* ---------- 昼夜 ---------- */
@@ -727,7 +959,7 @@ function audioTick(){
   osc1.frequency.setTargetAtTime(48+a*5.2+(input.th?14:0),actx.currentTime,0.08);
   osc2.frequency.setTargetAtTime(24+a*2.6,actx.currentTime,0.08);
   efilter.frequency.setTargetAtTime(480+a*34,actx.currentTime,0.1);
-  egain.gain.setTargetAtTime(0.012+Math.min(a/48,1)*0.045+(wanted>0?0.006:0),actx.currentTime,0.1);
+  egain.gain.setTargetAtTime(mode==='foot'?0.002:(0.012+Math.min(a/48,1)*0.045+(wanted>0?0.006:0)),actx.currentTime,0.1);
 }
 function beep(f,dur){
   if(!actx||muted)return;
@@ -753,8 +985,16 @@ hold($('gas'),()=>input.th=1,()=>input.th=0);
 hold($('brake'),()=>input.br=1,()=>input.br=0);
 hold($('bDrift'),()=>input.drift=true,()=>input.drift=false);
 hold($('bReset'),()=>resetCar());
-const JOBS=['free','race','taxi','escape'];
-hold($('bJob'),()=>{const i=JOBS.indexOf(job.type==='finish'?'free':job.type);startJob(JOBS[(i+1)%JOBS.length]);});
+const JOBS=['race','taxi','escape'];
+hold($('bJob'),()=>{
+  const cur=job.type==='finish'?'free':job.type;
+  const i=JOBS.indexOf(cur);
+  startJob(JOBS[(i+1+JOBS.length)%JOBS.length]);
+});
+hold($('bCancel'),()=>{if(job.type==='free'){toast('当前没有进行中的任务',1.4);return;}
+  startJob('free');toast('已放弃任务 · 随时可重新接单',1.8);});
+hold($('bExit'),()=>toggleExit());
+$('enterHint').addEventListener('click',()=>toggleExit());
 hold($('bCar'),()=>{setCar((carType+1)%3);toast(CARS[carType].name,1.4);});
 hold($('bTime'),()=>{timeSpeed=timeSpeed===0?1:(timeSpeed===1?4:0);toast(timeSpeed===0?'时间暂停':timeSpeed+'× 时间流速',1.4);});
 hold($('bSound'),()=>{muted=!muted;if(muted&&egain)egain.gain.value=0;$('bSound').style.opacity=muted?0.45:1;toast(muted?'声音已关':'声音已开',1.2);});
@@ -773,6 +1013,7 @@ wheel.addEventListener('pointerup',wheelEnd);wheel.addEventListener('pointercanc
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;
   if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
   if(k==='r'&&!e.repeat)resetCar();
+  if(k==='e'&&!e.repeat)toggleExit();
   if(k==='t'&&!e.repeat){timeSpeed=timeSpeed===0?1:(timeSpeed===1?4:0);toast(timeSpeed===0?'时间暂停':timeSpeed+'× 时间流速',1.4);}
 });
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=0;});
@@ -790,9 +1031,15 @@ function boxesNear(x,z){
 function resetCar(){
   let bi=GRID,bd=1e9;
   for(let i=0;i<=GRID;i++){const d=Math.abs(car.pos.x-RC(i));if(d<bd){bd=d;bi=i;}}
-  car.pos.set(RC(bi),0,clamp(car.pos.z,-EXT+10,EXT-10));
+  const nz=clamp(car.pos.z,-EXT+10,EXT-10);
+  car.pos.set(RC(bi),0,nz);
   car.yaw=0;car.v=0;car.steer=0;car.stuck=0;
-  carGroup.position.copy(car.pos);carGroup.rotation.set(0,0,0);
+  if(mode==='foot'){
+    foot.pos.copy(car.pos);foot.yaw=0;foot.v=0;
+    person.position.copy(foot.pos);person.rotation.set(0,0,0);
+    parked.set(RC(bi),0,nz);parkedYaw=0;
+    carGroup.position.copy(parked);carGroup.rotation.set(0,0,0);
+  }else{carGroup.position.copy(car.pos);carGroup.rotation.set(0,0,0);}
   toast('已回到道路',1.2);
 }
 let shake=0,clockT=0,lastT=performance.now(),started=false,paused=false;
@@ -826,8 +1073,12 @@ function updateCar(dt){
       if(car.hitCool<=0){shake=0.32;beep(120,0.16);car.hitCool=0.4;}
     }
   }
-  const LIM=EXT-2,PIERX=EXT+136;
-  if(car.pos.x>LIM&&!(Math.abs(car.pos.z)<6.5&&car.pos.x<PIERX)){car.pos.x=LIM;car.v*=0.4;}
+  // 边界放宽到沙滩与近岸；开出堤道太远会落水并拖回公路（有后果的自由）
+  const LIM=EXT+42,PIERX=EXT+136;
+  if(car.pos.x>EXT+60&&!(Math.abs(car.pos.z)<6.5&&car.pos.x<PIERX)){
+    resetCar();toast('落水了 · 已拖回公路',2);
+  }
+  car.pos.x=Math.min(car.pos.x,LIM);
   car.pos.x=Math.max(car.pos.x,-LIM);car.pos.z=clamp(car.pos.z,-LIM,LIM);
   if(car.hitCool>0)car.hitCool-=dt;
   if(Math.abs(car.v)<1.2&&th)car.stuck+=dt;else car.stuck=0;
@@ -854,6 +1105,57 @@ function updateCar(dt){
   if(Math.abs(camera.fov-nf)>0.1){camera.fov=lerp(camera.fov,nf,1-Math.exp(-3*dt));camera.updateProjectionMatrix();}
 }
 
+/* ---------- 步行模式 ---------- */
+function updateFoot(dt){
+  const s=clamp(input.steer+keyboardSteer(),-1,1);
+  const th=input.th||(keys['arrowup']||keys['w']?1:0),br=input.br||(keys['arrowdown']||keys['s']?1:0);
+  const run=input.drift||!!keys[' '];
+  foot.yaw-=s*(run?2.9:2.2)*dt;
+  const max=run?14:8.5;
+  if(th)foot.v=lerp(foot.v,max,1-Math.exp(-7*dt));
+  else if(br)foot.v=lerp(foot.v,-max*0.45,1-Math.exp(-7*dt));
+  else foot.v*=Math.exp(-9*dt);
+  const fx=-Math.sin(foot.yaw),fz=-Math.cos(foot.yaw);
+  foot.pos.x+=fx*foot.v*dt;foot.pos.z+=fz*foot.v*dt;
+  // 建筑推出（半径更小，能钻进车进不去的缝）
+  const R=0.85;
+  for(const b of boxesNear(foot.pos.x,foot.pos.z)){
+    const nx=clamp(foot.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(foot.pos.z,b.z-b.hz,b.z+b.hz);
+    let dx=foot.pos.x-nx,dz=foot.pos.z-nz,d2=dx*dx+dz*dz;
+    if(d2<R*R){let d=Math.sqrt(d2);
+      if(d<0.001){dx=foot.pos.x-b.x;dz=foot.pos.z-b.z;d=Math.hypot(dx,dz)||1;}
+      foot.pos.x+=dx/d*(R-d+0.02);foot.pos.z+=dz/d*(R-d+0.02);foot.v*=0.5;}
+  }
+  const L=EXT+170;
+  foot.pos.x=clamp(foot.pos.x,-L,L);foot.pos.z=clamp(foot.pos.z,-L,L);
+  // 同步给「玩家位置」，让警匪/任务/流式/小地图无需分支
+  car.pos.copy(foot.pos);car.yaw=foot.yaw;car.v=foot.v*2.2;
+  foot.bob+=dt*Math.abs(foot.v)*1.6;
+  person.position.copy(foot.pos);person.position.y=Math.abs(Math.sin(foot.bob))*0.09;
+  person.rotation.set(0,foot.yaw,0);
+  const sw=Math.sin(foot.bob)*0.42*clamp(Math.abs(foot.v)/8,0,1);
+  if(person.userData.legs){person.userData.legs[0].rotation.x=sw;person.userData.legs[1].rotation.x=-sw;}
+  // 相机：更近更低
+  const back=7.4,up=3.4;
+  tmpOff.set(0,up,back).applyAxisAngle(YAX,foot.yaw);
+  tmpDes.copy(foot.pos).add(tmpOff);
+  camera.position.lerp(tmpDes,1-Math.exp(-6*dt));
+  tmpLook.set(fx*3,1.5,fz*3).add(foot.pos);camera.lookAt(tmpLook);
+  if(Math.abs(camera.fov-64)>0.2){camera.fov=lerp(camera.fov,64,1-Math.exp(-3*dt));camera.updateProjectionMatrix();}
+  // 可上车检测
+  let bd=49,idx=-1;
+  for(let i=0;i<traffic.length;i++){
+    const o=traffic[i];if(o.dead)continue;
+    const d=o.p.distanceToSquared(foot.pos);if(d<bd){bd=d;idx=i;}
+  }
+  nearCar=bd<49?idx:-1;
+  const own=foot.pos.distanceToSquared(parked)<49;
+  if(nearCar>=0||own)$('enterHint').classList.add('show');
+  else $('enterHint').classList.remove('show');
+  if(nearCar>=0)$('enterHint').textContent='抢这辆车';
+  else if(own)$('enterHint').textContent='上自己的车';
+}
+
 /* ---------- HUD ---------- */
 const mapCtx=$('map').getContext('2d');
 function drawMap(){
@@ -874,31 +1176,38 @@ function drawMap(){
     c.fillStyle=f?'#ff4a58':'#3070ff';
     c.beginPath();c.arc(ox+cops[i].p.x*sc,oy+cops[i].p.z*sc,3.4,0,7);c.fill();
   }
-  // 目标
-  let target=null,col='#ffd45e';
-  if(job.type==='race'&&gate.visible){target=gate.position;col='#7ef0ff';}
-  if(job.type==='taxi'&&marker.visible){target=marker.position;col=job.phase==='pickup'?'#ffd45e':'#63ffa0';}
-  if(target){
-    const tx=ox+target.x*sc,ty=oy+target.z*sc,pulse=(Math.sin(clockT*4)+1)/2;
-    c.fillStyle=col;c.globalAlpha=0.18+0.2*pulse;
-    c.beginPath();c.arc(tx,ty,11+pulse*7,0,7);c.fill();
-    c.globalAlpha=1;c.strokeStyle=col;c.lineWidth=2.4;
-    c.beginPath();c.arc(tx,ty,8,0,7);c.stroke();
+  // 目标：连线 + 双层脉冲 + 实心标记，远处也一眼可见
+  const t=navTarget();
+  if(t&&t.p){
+    const tx=ox+t.p.x*sc,ty=oy+t.p.z*sc,px=ox+car.pos.x*sc,py=oy+car.pos.z*sc;
+    const pulse=(Math.sin(clockT*4)+1)/2;
+    c.save();c.globalAlpha=0.85;c.strokeStyle=t.color;c.lineWidth=2.2;c.setLineDash([6,5]);
+    c.lineDashOffset=-clockT*14;
+    c.beginPath();c.moveTo(px,py);c.lineTo(tx,ty);c.stroke();c.restore();
+    c.fillStyle=t.color;c.globalAlpha=0.16+0.24*pulse;
+    c.beginPath();c.arc(tx,ty,14+pulse*10,0,7);c.fill();
+    c.globalAlpha=0.55;c.lineWidth=2;
+    c.beginPath();c.arc(tx,ty,10,0,7);c.stroke();
+    c.globalAlpha=1;c.strokeStyle=t.color;c.lineWidth=3.4;
+    c.beginPath();c.arc(tx,ty,6,0,7);c.stroke();
+    c.beginPath();c.arc(tx,ty,2.6,0,7);c.fill();
   }
   c.save();c.translate(ox+car.pos.x*sc,oy+car.pos.z*sc);c.rotate(-car.yaw);
-  c.fillStyle='#fff';c.shadowColor='#7ef0ff';c.shadowBlur=10;
-  c.beginPath();c.moveTo(0,-9);c.lineTo(6,7);c.lineTo(0,3.5);c.lineTo(-6,7);c.closePath();c.fill();c.restore();
+  c.fillStyle=mode==='foot'?'#ffe08a':'#fff';c.shadowColor=mode==='foot'?'#ffd45e':'#7ef0ff';c.shadowBlur=12;
+  c.beginPath();c.moveTo(0,-10);c.lineTo(6.5,7.5);c.lineTo(0,3.8);c.lineTo(-6.5,7.5);c.closePath();c.fill();c.restore();
 }
 function drawHUD(dt){
-  const kmh=Math.round(Math.abs(car.v)*3.6*1.7);
+  const kmh=mode==='foot'?Math.round(Math.abs(foot.v)*3.4):Math.round(Math.abs(car.v)*3.6*1.7);
   $('spd').textContent=kmh;
-  $('cash').textContent='车费 $'+cash+(best?' · 最佳 '+best.toFixed(1)+'s':'');
+  $('spdUnit').textContent=mode==='foot'?'步行':'KM/H';
+  $('cash').textContent='车费 $'+cash+' · 收集 '+pickCount+'/60'+(best?' · 最佳 '+best.toFixed(1)+'s':'');
   const st=$('stars').children;
   for(let i=0;i<5;i++)st[i].classList.toggle('on',i<wanted);
   let title='自由巡航',sub='点「接单」开始任务',ratio=1;
-  if(job.type==='race'){title='计时赛 '+(job.idx+1)+'/'+RACE.length;sub='剩余 '+job.time.toFixed(1)+'s · 过门 +9s';ratio=clamp(job.time/60,0,1);}
+  if(job.type==='race'){title='计时赛 '+(job.idx+1)+'/'+RACE.length;
+    sub='剩余 '+job.time.toFixed(1)+'s · 目标 '+Math.round(car.pos.distanceTo(gate.position))+'m · 跟光柱走';ratio=clamp(job.time/60,0,1);}
   else if(job.type==='taxi'){title=job.phase==='pickup'?'接乘客':'送达目的地';
-    sub='剩余 '+job.time.toFixed(1)+'s · '+Math.round(car.pos.distanceTo(job.phase==='pickup'?job.pick:job.dest))+'m';ratio=clamp(job.time/75,0,1);}
+    sub='剩余 '+job.time.toFixed(1)+'s · 目标 '+Math.round(car.pos.distanceTo(job.phase==='pickup'?job.pick:job.dest))+'m · 跟光柱走';ratio=clamp(job.time/75,0,1);}
   else if(job.type==='escape'){title='逃亡任务';sub='剩余 '+job.time.toFixed(1)+'s · 通缉 '+wanted+' 星 · 甩掉 '+escapeT.toFixed(0)+'s/5s';ratio=clamp(job.time/90,0,1);}
   else if(job.type==='finish'){title='完赛!';sub='漂亮的一圈';}
   $('mTitle').textContent=title;$('mSub').textContent=sub;$('mFill').style.width=(ratio*100)+'%';
@@ -921,8 +1230,11 @@ function frame(now){
   gate.children[0].rotation.z+=dt*1.4;
   updateDayNight(dt);
   if(started){
-    updateStreams();updateCar(dt);updateTraffic(dt);updateCops(dt);
-    updatePuffs(dt);updateJob(dt);audioTick();drawHUD(dt);
+    updateStreams();
+    if(mode==='foot')updateFoot(dt); else updateCar(dt);
+    updateTraffic(dt);updateCops(dt);
+    updatePuffs(dt);updatePickups(dt);updateJob(dt);updateGuide(dt);
+    audioTick();drawHUD(dt);
   }else{
     const a=clockT*0.12;
     camera.position.set(Math.cos(a)*420,110,Math.sin(a)*420);camera.lookAt(0,12,0);
@@ -947,9 +1259,17 @@ window.NC_DEBUG=()=>({
   gate:gate.visible?gate.position.toArray():null,marker:marker.visible?marker.position.toArray():null,
   calls:renderer.info.render.calls,tris:renderer.info.render.triangles,
   instances:streams.reduce((a,s)=>a+s.n,0),streamCount:streams.length,
-  traffic:traffic.length,cops:wanted>0?clamp(wanted+1,2,6):0,started,cash,car:CARS[carType].name
+  traffic:traffic.length,cops:wanted>0?clamp(wanted+1,2,6):0,started,cash,car:CARS[carType].name,
+  mode,pickCount,nearCar,nav:navTarget()?{label:navTarget().label,p:navTarget().p.toArray()}:null,
+  guideOn:guide.g.visible,arrows:guideArrows.count
 });
-window.NC_SET=(x,z,yaw)=>{car.pos.x=x;car.pos.z=z;if(yaw!==undefined)car.yaw=yaw;lastStreamX=1e9;};
+window.NC_SET=(x,z,yaw)=>{car.pos.x=x;car.pos.z=z;if(yaw!==undefined)car.yaw=yaw;
+  if(mode==='foot'){foot.pos.copy(car.pos);if(yaw!==undefined)foot.yaw=yaw;person.position.copy(foot.pos);}
+  lastStreamX=1e9;};
+window.NC_EXIT=()=>toggleExit();
+window.NC_PICK=()=>{const q=pickups.find(o=>!o.got);return q?[q.x,q.z]:null;};
+window.NC_CARPOS=i=>traffic[i]&&!traffic[i].dead?traffic[i].p.toArray():null;
+window.NC_GRAB=i=>enterCar(i);
 window.NC_TIME=t=>{timeOfDay=t;};
 window.NC_JOB=t=>startJob(t);
 window.NC_CLEAR=()=>{wanted=0;bust=0;escapeT=0;despawnCops();};
