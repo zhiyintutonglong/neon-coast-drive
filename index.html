@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 2.6 · 霓虹海岸：自由之城</title>
+<title>NEON COAST 2.7 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -23,7 +23,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 #stars b.on{color:#ffd45e;text-shadow:0 0 10px rgba(255,190,60,.9)}
 #clock{display:flex;align-items:center;gap:6px;margin-top:8px;padding:6px 10px;border-radius:12px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;justify-content:center}
 #clockIcon{font-size:13px}
-#bustWrap{margin-top:8px;padding:7px 9px;border-radius:12px;display:none}
+#bustWrap{position:absolute;top:120px;left:50%;transform:translateX(-50%);width:200px;padding:7px 9px;border-radius:12px;display:none;z-index:3}
 #bustWrap.show{display:block}
 #bustTxt{font-size:10px;letter-spacing:1px;color:#ff9a9a;text-align:center;margin-bottom:5px}
 #bustBar{height:4px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden}
@@ -114,7 +114,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
  #panelL{width:110px;left:10px;top:10px}
  #spd{font-size:28px}
  #mission{min-width:150px;top:10px;padding:6px 10px}
- #nav{top:76px}
+ #nav{top:76px}#bustWrap{top:112px}
  #enterHint{bottom:110px}
  #pillarL,#pillarR{width:6%;opacity:.55;bottom:16%}
  #dashCluster{bottom:30px;width:220px;height:86px;margin-left:-110px}
@@ -129,7 +129,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
  #bReset{left:18px;bottom:150px;right:auto}
  #dashCluster{width:230px;height:88px;margin-left:-115px}
  .gauge{width:58px;height:58px;font-size:10px}
- #panelL{width:112px}#spd{font-size:26px}#nav{top:78px}
+ #panelL{width:112px}#spd{font-size:26px}#nav{top:78px}#bustWrap{top:116px}
 }
 </style>
 </head>
@@ -140,8 +140,8 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
     <div id="speed" class="glass"><span id="spd">0</span><span id="spdUnit">KM/H</span><div id="cash">车费 $0</div></div>
     <div id="stars" class="glass"><b>★</b><b>★</b><b>★</b><b>★</b><b>★</b></div>
     <div id="clock" class="glass"><span id="clockIcon">☀</span><span id="clockTxt">18:00</span></div>
-    <div id="bustWrap" class="glass"><div id="bustTxt">警方包围中</div><div id="bustBar"><div id="bustFill"></div></div></div>
   </div>
+  <div id="bustWrap" class="glass"><div id="bustTxt">警方包围中</div><div id="bustBar"><div id="bustFill"></div></div></div>
   <div id="mission" class="glass"><div id="mTitle">自由巡航</div><div id="mSub">点「接单」开始任务</div><div id="mBar"><div id="mFill"></div></div></div>
   <div id="nav"><span id="navArrow">▲</span><span id="navTxt">目标</span><span id="navDist">0m</span></div>
   <div id="guide"><span id="guideArrow">➤</span><span id="guideTxt">目标方向</span><span id="guideDist">0m</span></div>
@@ -172,7 +172,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 <div id="start">
   <div id="logo">NEON COAST</div>
   <div id="sub">自由之城 · 20×20 街区</div>
-  <div class="desc">20×20 海湾大城，昼夜实时流转。<br>转动方向盘开车，随时切第一人称坐进驾驶舱。<br>下车步行、抢任意一辆车，通缉中也能接单。</div>
+  <div class="desc">20×20 海湾大城，昼夜实时流转。<br>6 辆调校各异的车，路口真能拐 90° 弯。<br>转动方向盘开车，随时切第一人称坐进驾驶舱。</div>
   <button id="startBtn">开始驾驶</button>
   <div id="legal">独立原创的粉丝风格练习作品，与 Rockstar Games / Take-Two Interactive 无任何关联、未获认可。<br>全部画面与音效由代码实时生成，无外部素材。</div>
 </div>
@@ -451,17 +451,29 @@ function updateStreams(force){
 }
 
 /* ---------- 玩家车 ---------- */
+/* 车辆调校：wheelbase 轴距、maxSteer 前轮最大转角(rad)、maxYaw 横摆角速度上限、
+   steerResp 方向盘响应、grip 抓地、driftMul 漂移增益、scale 车身尺寸、desc 手感说明 */
 const CARS=[
- {name:'海湾跑车',color:0x33d6c8,vmax:48,acc:29,turn:1.06,type:0},
- {name:'敞篷巡航',color:0xff77b4,vmax:42,acc:26,turn:1.18,type:1},
- {name:'越野皮卡',color:0xf0c060,vmax:38,acc:23,turn:0.88,type:2}
+ {name:'海湾跑车',color:0x33d6c8,vmax:48,acc:29,brake:52,wheelbase:2.9,maxSteer:0.62,maxYaw:3.1,
+  steerResp:12,grip:1.00,driftMul:1.55,scale:1.00,type:0,desc:'均衡好开 · 万能'},
+ {name:'敞篷巡航',color:0xff77b4,vmax:42,acc:26,brake:46,wheelbase:3.4,maxSteer:0.56,maxYaw:2.7,
+  steerResp:9,grip:0.92,driftMul:1.75,scale:1.04,type:1,desc:'转向绵顺 · 悠闲'},
+ {name:'越野皮卡',color:0xf0c060,vmax:38,acc:28,brake:54,wheelbase:2.6,maxSteer:0.74,maxYaw:3.4,
+  steerResp:10,grip:0.86,driftMul:1.95,scale:1.12,type:2,desc:'低速灵活 · 钻巷子'},
+ {name:'街头卡丁',color:0x9dff6a,vmax:34,acc:34,brake:64,wheelbase:2.0,maxSteer:0.88,maxYaw:4.4,
+  steerResp:18,grip:1.10,driftMul:1.30,scale:0.82,type:0,desc:'极小转弯半径 · 90°随便拐'},
+ {name:'霓虹肌肉车',color:0xff6a4a,vmax:54,acc:33,brake:48,wheelbase:3.3,maxSteer:0.54,maxYaw:2.5,
+  steerResp:8,grip:0.76,driftMul:2.20,scale:1.08,type:1,desc:'大马力 · 爱甩尾'},
+ {name:'海岸超跑',color:0xa98cff,vmax:60,acc:38,brake:70,wheelbase:2.8,maxSteer:0.66,maxYaw:3.5,
+  steerResp:15,grip:1.28,driftMul:1.40,scale:0.96,type:0,desc:'抓地强 · 高速稳'}
 ];
 const car={pos:new THREE.Vector3(RC(GRID),0,0),yaw:0,v:0,steer:0,slip:0,stuck:0,hitCool:0};
 let carType=0, mode='drive', view='chase';
 const foot={pos:new THREE.Vector3(),yaw:0,v:0,bob:0};
 let person=null,nearCar=-1;
-function makeCar(color,type,full){
+function makeCar(color,type,full,s){
   const g=new THREE.Group();
+  g.scale.setScalar(s||1);
   const body=new THREE.MeshLambertMaterial({color,emissive:new THREE.Color(color).multiplyScalar(0.16)});
   const A=(geo,mat,x,y,z,sx,sy,sz)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m;};
   A(BOX,body,0,0.68,0,2.1,0.62,4.4);
@@ -489,7 +501,7 @@ function makeCar(color,type,full){
 function setCar(t){
   if(carGroup)scene.remove(carGroup);
   carType=t; const c=CARS[t];
-  carGroup=makeCar(c.color,c.type,true); carGroup.position.copy(car.pos); scene.add(carGroup);
+  carGroup=makeCar(c.color,c.type,true,c.scale); carGroup.position.copy(car.pos); scene.add(carGroup);
   carGroup.visible=!(view==='first'&&mode==='drive');
 }
 setCar(0);
@@ -536,7 +548,7 @@ function enterCar(idx){
   if(idx>=0){
     const o=traffic[idx];
     car.pos.copy(o.p); car.yaw=o.yaw; car.v=0;
-    carType=Math.floor(Math.random()*3);
+    carType=Math.floor(Math.random()*CARS.length);
     o.dead=true;   // 从交通流里移除
     setCar(carType);
     toast('上车 · '+CARS[carType].name+'（顺来的）',2.2);
@@ -571,8 +583,9 @@ function applyView(){
       camera.lookAt(foot.pos.x+fx*20,1.58,foot.pos.z+fz*20);
     }else{
       const fx=-Math.sin(car.yaw),fz=-Math.cos(car.yaw);
-      camera.position.set(car.pos.x+fx*0.25,1.28,car.pos.z+fz*0.25);
-      camera.lookAt(car.pos.x+fx*30,1.4,car.pos.z+fz*30);
+      const e=1.28*CARS[carType].scale;
+      camera.position.set(car.pos.x+fx*0.25,e,car.pos.z+fz*0.25);
+      camera.lookAt(car.pos.x+fx*30,e+0.1,car.pos.z+fz*30);
     }
   }
 }
@@ -1066,14 +1079,15 @@ hold($('bCancel'),()=>{if(job.type==='free'){toast('当前没有进行中的任�
   startJob('free');toast('已放弃任务 · 随时可重新接单',1.8);});
 hold($('bExit'),()=>toggleExit());
 $('enterHint').addEventListener('click',()=>toggleExit());
-hold($('bCar'),()=>{setCar((carType+1)%3);toast(CARS[carType].name,1.4);});
+hold($('bCar'),()=>{setCar((carType+1)%CARS.length);
+  toast(CARS[carType].name+' · '+CARS[carType].desc,2.1);beep(600+carType*60,0.08);});
 hold($('bTime'),()=>{timeSpeed=timeSpeed===0?1:(timeSpeed===1?4:0);toast(timeSpeed===0?'时间暂停':timeSpeed+'× 时间流速',1.4);});
 hold($('bSound'),()=>{muted=!muted;if(muted&&egain)egain.gain.value=0;$('bSound').style.opacity=muted?0.45:1;toast(muted?'声音已关':'声音已开',1.2);});
 hold($('bFull'),()=>{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else toast('请用浏览器菜单全屏',1.8);});
 if(!document.documentElement.requestFullscreen)$('bFull').style.display='none';
 hold($('bView'),()=>toggleView());
 const wheel=$('wheel'),wheelInner=$('wheelInner'),cockpit=$('cockpit');
-const MAXA=140;   // 方向盘最大转角（度）
+const MAXA=100;   // 满舵角（度）：触屏单手转动即可打到底
 let wheelId=null,wheelA0=0,wheelBase=0,wheelAng=0;
 function wheelAngle(e){
   const r=wheel.getBoundingClientRect();
@@ -1082,7 +1096,9 @@ function wheelAngle(e){
 function setWheelAngle(a){
   wheelAng=clamp(a,-MAXA,MAXA);
   const v=wheelAng/MAXA;
-  input.steer=Math.abs(v)<0.035?0:v;   // 中心死区，防手抖
+  // 触屏友好曲线：小盘角就有明显响应，越打越趋于饱和，不会「转了半天没反应」
+  const shaped=Math.sign(v)*Math.pow(Math.abs(v),0.85);
+  input.steer=Math.abs(shaped)<0.022?0:shaped;
   wheelInner.style.transform='rotate('+wheelAng+'deg)';
   cockpit.style.setProperty('--wa',wheelAng+'deg');
 }
@@ -1100,8 +1116,9 @@ const wheelEnd=e=>{if(e.pointerId===wheelId)wheelId=null;};
 wheel.addEventListener('pointerup',wheelEnd);wheel.addEventListener('pointercancel',wheelEnd);wheel.addEventListener('lostpointercapture',wheelEnd);
 function wheelReturn(dt){
   if(wheelId!==null)return;
-  if(Math.abs(wheelAng)<0.3){if(wheelAng!==0)setWheelAngle(0);return;}
-  setWheelAngle(wheelAng*Math.exp(-(6+Math.abs(car.v)*0.09)*dt));   // 松手回正助力，速度越快回得越快
+  if(Math.abs(wheelAng)<0.6){if(wheelAng!==0)setWheelAngle(0);return;}
+  // 回正力矩：基础慢、随车速增强；松手有过渡而非瞬间弹回
+  setWheelAngle(wheelAng*Math.exp(-(3.0+Math.abs(car.v)*0.055)*dt));
 }
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;
   if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
@@ -1142,27 +1159,34 @@ const tmpCamUp=new THREE.Vector3(),tmpCamFwd=new THREE.Vector3();
 function updateCar(dt){
   const C=CARS[carType];
   const s=clamp(input.steer+keyboardSteer(),-1,1);
-  car.steer=lerp(car.steer,s,1-Math.exp(-(Math.abs(s)>0.02?13:9)*dt));
+  car.steer=lerp(car.steer,s,1-Math.exp(-(Math.abs(s)>0.02?C.steerResp:C.steerResp*0.75)*dt));
   const th=input.th||(keys['arrowup']||keys['w']?1:0),br=input.br||(keys['arrowdown']||keys['s']?1:0);
   const drift=input.drift||!!keys[' '];
   const av=Math.abs(car.v);
   if(th){ // 起步有冲劲、接近极速时加速渐缓
     car.v+=C.acc*(1-0.45*clamp(av/C.vmax,0,1))*dt*(car.v<0?1.7:1);
   }
-  if(br)car.v-=(car.v>0?52:20)*dt;
-  if(!th&&!br)car.v*=Math.exp(-(0.55+av*0.016)*dt);
-  car.v-=car.v*av*0.0026*dt;
-  car.v=clamp(car.v,-C.vmax*0.38,C.vmax);
+  if(br)car.v-=(car.v>0?C.brake:C.brake*0.4)*dt;
+  if(!th&&!br)car.v*=Math.exp(-(0.45+av*0.012)*dt);
+  car.v-=car.v*av*0.0022*dt;
+  car.v=clamp(car.v,-C.vmax*0.4,C.vmax);
   if(Math.abs(car.v)<0.06&&!th&&!br)car.v=0;
-  // 转向增益：低速灵活、高速渐稳；倒车时方向自然反转
-  const gain=clamp(av/6,0,1)/(1+av*0.012);
-  const yawRate=(drift?1.55:1)*C.turn*1.05*gain*car.steer*(car.v<0?-1:1);
+  /* 自行车模型：前轮转角随速度收窄（高速稳定），低速额外助力（路口掉头）。
+     yawRate = v / 轴距 * tan(前轮角)，再按车型限幅 —— 这一步让 90° 转弯真正可达。 */
+  const speedFac=1/(1+av*0.030);
+  const lowBoost=1+0.45*(1-clamp(av/12,0,1));
+  const steerAngle=car.steer*C.maxSteer*speedFac*lowBoost;
+  const yawCap=C.maxYaw*(drift?C.driftMul:1);
+  let yawRate=clamp((car.v/C.wheelbase)*Math.tan(steerAngle),-yawCap,yawCap);
   car.yaw-=yawRate*dt;
-  const fx=-Math.sin(car.yaw),fz=-Math.cos(car.yaw),grip=drift?0.78:1;
+  // 大舵角的抓地代价：高速狠打方向会略微掉速，但低速拐弯不惩罚
+  if(Math.abs(steerAngle)>0.28)car.v*=Math.exp(-0.18*Math.abs(steerAngle)*clamp(av/20,0,1)*dt);
+  const fx=-Math.sin(car.yaw),fz=-Math.cos(car.yaw);
+  const grip=drift?0.80:1;
   car.pos.x+=fx*car.v*dt*grip;car.pos.z+=fz*car.v*dt*grip;
-  const slipT=car.steer*(drift?0.34:0.10)*clamp(av/18,0,1);
+  const slipT=car.steer*(drift?0.34:0.075)*clamp(av/18,0,1)/C.grip;
   car.slip=lerp(car.slip,slipT,1-Math.exp(-(drift?5:8)*dt));
-  const R=1.45;   // 车身半宽 1.05 + 少量余量；不再叠加隐形膨胀
+  const R=1.40*C.scale;   // 车身半宽 1.05×scale + 余量；严格对齐视觉尺寸
   for(const b of boxesNear(car.pos.x,car.pos.z)){
     const nx=clamp(car.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(car.pos.z,b.z-b.hz,b.z+b.hz);
     let dx=car.pos.x-nx,dz=car.pos.z-nz,d2=dx*dx+dz*dz;
@@ -1191,10 +1215,11 @@ function updateCar(dt){
   const sp=Math.abs(car.v)/C.vmax,ar=camera.aspect,narrow=ar<1?clamp(1/ar,1,2.1):1;
   let nf;
   if(view==='first'){
-    tmpDes.set(car.pos.x+fx*0.25,1.28,car.pos.z+fz*0.25);
+    const eye=1.28*C.scale;
+    tmpDes.set(car.pos.x+fx*0.25,eye,car.pos.z+fz*0.25);
     camera.position.lerp(tmpDes,1-Math.exp(-18*dt));
     camera.position.y+=Math.sin(clockT*10)*0.006*sp;
-    tmpLook.set(car.pos.x+fx*40,1.28+sp*0.5,car.pos.z+fz*40);
+    tmpLook.set(car.pos.x+fx*40,eye+sp*0.5,car.pos.z+fz*40);
     camera.lookAt(tmpLook);
     camera.rotateZ(-car.steer*0.025*(0.4+sp*0.6));   // 局部叠加侧倾，不破坏 lookAt 姿态
     if(shake>0){camera.position.x+=rand(-1,1)*shake*0.4;camera.position.y+=rand(-1,1)*shake*0.25;shake-=dt*1.6;}
@@ -1336,7 +1361,7 @@ function drawHUD(dt){
     $('gRpmVal').textContent=Math.round(Math.abs(car.v)*2.6);
     $('gear').textContent=car.v<-0.5?'R':(Math.abs(car.v)<0.5?'N':'D');
   }
-  $('cash').textContent='车费 $'+cash+' · 收集 '+pickCount+'/60'+(best?' · 最佳 '+best.toFixed(1)+'s':'');
+  $('cash').textContent=CARS[carType].name+(mode==='foot'?' · 步行':'')+' · $'+cash+' · '+pickCount+'/60';
   const st=$('stars').children;
   for(let i=0;i<5;i++)st[i].classList.toggle('on',i<wanted);
   let title='自由巡航',sub='点「接单」开始任务',ratio=1;
@@ -1398,7 +1423,8 @@ window.NC_DEBUG=()=>({
   calls:renderer.info.render.calls,tris:renderer.info.render.triangles,
   instances:streams.reduce((a,s)=>a+s.n,0),streamCount:streams.length,
   traffic:traffic.length,cops:wanted>0?clamp(wanted+1,2,6):0,started,cash,car:CARS[carType].name,
-  mode,view,wheelAng:+wheelAng.toFixed(1),steer:+input.steer.toFixed(2),
+  carIdx:carType,carSpec:{wheelbase:CARS[carType].wheelbase,maxSteer:CARS[carType].maxSteer,maxYaw:CARS[carType].maxYaw},
+  mode,view,gameT:+clockT.toFixed(2),wheelAng:+wheelAng.toFixed(1),steer:+input.steer.toFixed(2),
   camY:+camera.position.y.toFixed(2),fov:+camera.fov.toFixed(1),cockpit:$('cockpit').className,
   camRot:[+camera.rotation.x.toFixed(3),+camera.rotation.y.toFixed(3),+camera.rotation.z.toFixed(3)],
   upY:+tmpCamUp.set(0,1,0).applyQuaternion(camera.quaternion).y.toFixed(3),
@@ -1415,6 +1441,11 @@ window.NC_EXIT=()=>toggleExit();
 window.NC_PICK=()=>{const q=pickups.find(o=>!o.got);return q?[q.x,q.z]:null;};
 window.NC_CARPOS=i=>traffic[i]&&!traffic[i].dead?traffic[i].p.toArray():null;
 window.NC_GRAB=i=>enterCar(i);
+window.NC_SET_CAR=t=>setCar(t);
+window.NC_SET_V=v=>{car.v=v;};
+window.NC_STEER=s=>setWheelAngle(s*MAXA);
+window.NC_CARS=()=>CARS.map(c=>({name:c.name,desc:c.desc,vmax:c.vmax,acc:c.acc,brake:c.brake,
+  wheelbase:c.wheelbase,maxSteer:c.maxSteer,maxYaw:c.maxYaw,steerResp:c.steerResp,grip:c.grip,driftMul:c.driftMul,scale:c.scale}));
 window.NC_BOXCHECK=()=>{
   const ids=[S_B0,S_B1,S_B2,S_B3,S_B4],out=[];
   let n=0;
