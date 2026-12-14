@@ -2,7 +2,7 @@
 """聚合全服跑单成绩 → 权威历史榜 leaderboard.json
 
 数据源：ntfy.sh 公共主题 neoncoast-v3-lb 的缓存消息（前端每次完赛 POST 一份）。
-存档：本仓库 leaderboard.json，永久累积；每人只留最快一单，按耗时升序。
+存档：本仓库 leaderboard.json，永久累积；每条完赛独立上榜（只去掉重播包），按耗时升序。
 运行：GitHub Actions 每 5 分钟一次，无新增成绩则不提交。
 """
 import json, urllib.request, datetime, os
@@ -74,10 +74,13 @@ def main():
 
     url = HOST + '/' + TOPIC + '/json?poll=1&since=all'
     got = 0
+    poll_ok, poll_lines = False, 0
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
         with urllib.request.urlopen(req, timeout=25) as r:
             body = r.read().decode('utf-8', 'replace')
+        poll_ok = True
+        poll_lines = len([x for x in body.splitlines() if x.strip()])
         for line in body.splitlines():
             line = line.strip()
             if not line:
@@ -100,7 +103,10 @@ def main():
 
     entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-    doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries}
+    doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries,
+           'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
+                         'poll_lines': poll_lines, 'new_runs': got,
+                         'at': now.strftime('%Y-%m-%d %H:%M:%S')}}
     text = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
     old = ''
     if os.path.exists(OUT):
@@ -111,7 +117,8 @@ def main():
         return
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(text)
-    print('updated entries:', len(entries), 'new runs:', got)
+    print('updated entries:', len(entries), 'new runs:', got,
+          'ntfy poll ok:', poll_ok, 'lines:', poll_lines)
     for e in entries[:10]:
         print(' ', e['n'], e['t'], e['kind'])
 
