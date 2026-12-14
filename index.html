@@ -2640,6 +2640,7 @@ function lbSend(rec){
 /* 成绩上报：多主机并行 + 失败排队重发 + 状态可见。
    纯静态页没有服务端，玩家跨设备看到同一份榜只能靠一个双方可达的公开写入端点；
    之前单点 POST 到 ntfy.sh 失败就静默丢单，友人跑完 80.9s 他人永远看不到也不知情。 */
+const LB_WORKFLOW_YML="name: Aggregate global leaderboard\n\non:\n  schedule:\n    - cron: '*/5 * * * *'\n  workflow_dispatch:\n  push:\n    paths:\n      - 'scripts/aggregate_lb.py'\n      - '.github/workflows/leaderboard.yml'\n\npermissions:\n  contents: write\n\nconcurrency:\n  group: leaderboard\n  cancel-in-progress: false\n\njobs:\n  aggregate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.11'\n      - name: Pull cached scores and merge into history\n        run: python3 scripts/aggregate_lb.py\n      - name: Commit if changed\n        run: |\n          git config user.name \"github-actions[bot]\"\n          git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n          git add leaderboard.json\n          if git diff --cached --quiet; then\n            echo \"no leaderboard change\"\n          else\n            git commit -m \"chore: sync global leaderboard history [skip ci]\"\n            git push\n          fi\n";
 const LB_QUEUE_KEY='nc_lb_queue';
 let lbQueue=[];
 try{lbQueue=JSON.parse(localStorage.getItem(LB_QUEUE_KEY)||'[]');}catch(_){}
@@ -3397,7 +3398,9 @@ function netInfoRender(){
       '<em>'+g.ok+'/'+g.fail+' · '+(g.ms||0)+'ms</em>'+
       '<span class="nBtn" data-go="'+i+'">切换</span></div>';
   });
-  h+='<div id="netNote">公共中继只负责交换位置与短码握手；WebRTC 连上后玩家浏览器直连，无需自建服务器。节点全不可达时可用「直连」邀请链接或「邀人」复制房间链接。</div>';
+  const gl='https://github.com/zhiyintutonglong/neon-coast-drive/new/main?filename=.github%2Fworkflows%2Fleaderboard.yml&value='+encodeURIComponent(LB_WORKFLOW_YML);
+  h+='<a class="nBtn" style="display:block;text-align:center;padding:9px;margin:8px 0;color:#ffd45e;text-decoration:none" href="'+gl+'" target="_blank" rel="noopener">启用全服自动归档（GitHub 一键提交）</a>';
+  h+='<div id="netNote">公共中继只负责交换位置与短码握手；WebRTC 连上后玩家浏览器直连，无需自建服务器。节点全不可达时可用「直连」邀请链接或「邀人」复制房间链接；点上方按钮在 GitHub 提交预填好的 workflow 后，成绩由 Actions 每 5 分钟永久归档。</div>';
   $('netBody').innerHTML=h;
 }
 function netInfoOpen(){netInfoRender();$('netPanel').classList.add('show');}
