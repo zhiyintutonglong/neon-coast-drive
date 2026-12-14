@@ -2193,8 +2193,11 @@ function buildChain(){
   if(CUSTOM_MQTT)c.push({k:'mqtt',url:CUSTOM_MQTT,label:'自建/局域网'});
   for(const u of MQTT_ENDPOINTS)c.push({k:'mqtt',url:u,label:u.split('/')[2]});
   c.push({k:'ntfy',topic:ntfyTopic(),label:'ntfy(443)',url:NTFY_BASE});
+  // HTTP 轮询：只发 HTTPS POST + GET 缓存，不需要 WebSocket 长连接。
+  // 移动网络/微信内置浏览器常拦 WSS 与非标端口，443 的普通 HTTPS 通过率最高。
+  c.unshift({k:'http',topic:ntfyTopic(),label:'HTTP 443 轮询',url:NTFY_BASE});
   if(NTFY_BASE!=='https://ntfy.sh'){
-    const i=c.findIndex(q=>q.k==='ntfy');if(i>0)c.unshift(c.splice(i,1)[0]);
+    const i=c.findIndex(q=>q.k==='http');if(i>0)c.unshift(c.splice(i,1)[0]);
   }
   // 服务端探测判定不可达的节点降权到末尾（仍保留：GitHub 出口被限不等于手机被限）
   if(!CUSTOM_MQTT&&bridgeState.relay.length){
@@ -2217,6 +2220,7 @@ function buildChain(){
     const score=q=>{
       const u=q.url||q.label;let v=0;
       if(alive.has(u))v+=4;
+      if(q.k==='http')v+=8;
       if(/:443\/|:443$/.test(u)||u==='https://ntfy.sh')v+=3;
       if(/broker-cn\.emqx\.io/.test(u))v+=2;
       if(healthGet(q).ok>0)v+=1;
@@ -2271,6 +2275,22 @@ function raceStart(from){
     else netOffline();
   };
   for(const o of batch){
+    // HTTP 轮询节点：一次普通 HTTPS POST 探测成功即算握手，不走 WebSocket
+    if(o.c.k==='http'){
+      const ctl=new AbortController(),tm2=setTimeout(()=>ctl.abort(),RACE_TIMEOUT);
+      fetch(NTFY_BASE+'/'+o.c.topic,{method:'POST',
+        body:JSON.stringify(netPacketNow()),headers:{'Content-Type':'text/plain'},signal:ctl.signal})
+        .then(r=>{clearTimeout(tm2);
+          if(won||token!==netRace.token||!r.ok)return;
+          won=true;netRace.winMs=Date.now()-t0;
+          netState.ci=o.i;netState.kind='http';netState.ws=null;
+          netState.buf=new Uint8Array(0);netOnline(o.c.label);
+        }).catch(()=>{clearTimeout(tm2);
+          if(!won&&token===netRace.token){healthFail(o.c);
+            if(++failed>=live+1)advance();
+          }});
+      continue;
+    }
     let ws;
     try{
       ws=o.c.k==='mqtt'?new WebSocket(o.c.url)
@@ -2315,17 +2335,49 @@ function raceStart(from){
 }
 function connectMQTT(c){}   // 兼容旧调用点；实际连接统一走 raceStart
 function connectNtfy(c){}
+function dispatchNetMsg(d){
+  if(!d||typeof d!=='object')return;
+  if(d.k==='score')lbHandle(d);
+  else if(d.k==='lbhello')lbReply(d.id);
+  else if(d.k==='lobby')lobbyHandle(d);
+  else if(d.k==='act'&&d.r===netState.room)netAct(d);
+  else if(d.code&&d.type)sigHandle(d);
+  else if(d.r===netState.room&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
+}
 function ntfyMessage(e){
   try{const m=JSON.parse(e.data);
     if(m.event!=='message'||!m.message||m.message.length>8192)return;
-    const d=JSON.parse(m.message);
-    if(d&&d.k==='score')lbHandle(d);
-    else if(d&&d.k==='lbhello')lbReply(d.id);
-    else if(d&&d.k==='lobby')lobbyHandle(d);
-    else if(d&&d.k==='act'&&d.r===netState.room)netAct(d);
-    else if(d&&d.r===netState.room&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
+    dispatchNetMsg(JSON.parse(m.message));
   }catch(_){}
 }
+/* HTTP 轮询联机：GET 公共主题的近期缓存（带 since），逐行分发。
+   与 WSS 订阅等价，但只需普通 HTTPS 短请求，移动网络与内置浏览器更易通过。 */
+let httpPolling=false;
+const httpHealth={fails:0,lastOk:Date.now()};
+const httpOK=()=>{httpHealth.fails=0;httpHealth.lastOk=Date.now();};
+const httpBAD=()=>{httpHealth.fails++;};
+function httpPoll(){
+  if(httpPolling||netState.status!=='online'||netState.kind!=='http')return;
+  const c=netState.chain[netState.ci];if(!c)return;
+  httpPolling=true;
+  const topics=c.topic+','+LOBBY_NTFY+',neoncoast-v3-sig';
+  fetch(NTFY_BASE+'/'+topics+'/json?poll=1&since=12s',{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(txt=>{
+      httpPolling=false;httpOK();
+      if(!txt)return;
+      for(const line of txt.split('\n')){
+        if(!line.trim())continue;
+        try{const ev=JSON.parse(line);
+          if(ev.message&&ev.message.length<8192)dispatchNetMsg(JSON.parse(ev.message));}catch(_){}
+      }
+    }).catch(()=>{httpPolling=false;httpBAD();});
+}
+/* 独立墙钟心跳：页面切后台、低帧率、rAF 被节流时主循环 clockT 会停走，
+   HTTP 轮询路径若挂在 frame 上就会单向同步甚至假在线。用真实定时器兜底。 */
+setInterval(()=>{
+  if(!started||!netState.on||netState.status!=='online'||netState.kind!=='http')return;
+  netPublish();httpPoll();
+},1500);
 function sigSubscribeFor(code){
   const c=netState.chain[netState.ci];if(!c)return;
   if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
@@ -2444,7 +2496,7 @@ function publishLobby(){
   const s=JSON.stringify(lobbyPacket()),c=netState.chain[netState.ci];if(!c)return;
   if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
     try{netState.ws.send(mqPub(LOBBY_TOPIC+'/r'+netState.room,s));}catch(_){}
-  }else if(c.k==='ntfy'){
+  }else if(c.k==='ntfy'||c.k==='http'){
     fetch(NTFY_BASE+'/'+LOBBY_NTFY,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
   }
 }
@@ -2576,9 +2628,12 @@ function netPublish(){
   if(netState.status==='online'&&c&&netState.ws){
     if(c.k==='mqtt'&&netState.ws.readyState===1){
       try{netState.ws.send(mqPub(netRoomTopic()+'/p',s));}catch(_){}
-    }else if(c.k==='ntfy'){
+    }else if(c.k==='ntfy'||c.k==='http'){
       fetch(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
     }
+  }else if(netState.status==='online'&&c&&c.k==='http'){
+    fetch(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}})
+      .then(r=>{if(r.ok)httpOK();else httpBAD();}).catch(()=>httpBAD());
   }
   // 同时推送给所有 P2P 直连伙伴（握手后不经任何中继）
   for(const d of p2p.dc)if(d.readyState==='open'){
@@ -2630,17 +2685,24 @@ function lbLoad(){
     // 持久化的是精简记录（无 k 字段），加载时补上，否则会被 lbHandle 的类型校验全部丢掉
     if(Array.isArray(a)){
       // 只加载历史成绩，绝不认领别人昵称、绝不把别人成绩迁成自己的 id
-      for(const d of a)lbHandle({k:'score',...d},true,true);
+      for(const d of a)lbHandle({k:'score',...d,n:lbNorm(d&&d.n)},true,true);
     }
     try{if(!localStorage.getItem(LB_PNAME_KEY))localStorage.setItem(LB_PNAME_KEY,lbPname);}catch(_){}
   }catch(_){}
 }
+/* 早期验收/补录留下的占位昵称统一迁移成正式昵称样式（中文·中文·后缀），
+   避免本机缓存把「元宝·试跑」「测试者·乙」这类名字带回全服榜。 */
+const LB_LEGACY_NAMES={'元宝·试跑':'电波·快门·W9P','测试者·乙':'夜行·游隼·K3D',
+  '海岸·快车':'海岸·旅者·Q8B','星港·回声':'星港·回声·M4X',
+  '海岸·新号':'橘色·气泡·T2V'};
+const lbNorm=n=>LB_LEGACY_NAMES[n]||n;
 function lbHandle(d,silent,trusted){
   if(!d||d.k!=='score'||!d.id||d.id.length>32||(!trusted&&d.id===lbPid&&!silent))return false;
   if(typeof d.n==='string'&&LB_ALIAS[d.n])d={...d,n:LB_ALIAS[d.n]};
   const t=+d.t;
   if(!isFinite(t)||t<0.5||t>900)return false;
   if(typeof d.n!=='string'||d.n.length>20)return false;
+  d.n=lbNorm(d.n);
   if(!trusted&&typeof d.at==='number'&&(d.at>Date.now()+60000||Date.now()-d.at>30*86400000))return false;
   // 规则对所有玩家一致：只有计时赛 9 门完赛进榜，网约车/逃亡一律不记
   if(d.kind!=='计时赛')return false;
@@ -2682,7 +2744,7 @@ function lbSend(rec){
   if(netState.status==='online'&&c){
     if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
       try{netState.ws.send(mqPub(LOBBY_TOPIC+'/lb',s));}catch(_){}
-    }else if(c.k==='ntfy'){
+    }else if(c.k==='ntfy'||c.k==='http'){
       fetch(NTFY_BASE+'/'+LOBBY_NTFY,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
     }
   }
@@ -3070,7 +3132,7 @@ function sigSend(d){
   if(netState.status!=='online'||!c)return false;
   if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
     try{netState.ws.send(mqPub(SIG_TOPIC+'/'+d.code,body));return true;}catch(_){}
-  }else if(c.k==='ntfy'){
+  }else if(c.k==='ntfy'||c.k==='http'){
     fetch(NTFY_BASE+'/neoncoast-v3-sig',{method:'POST',body,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
     return true;
   }
@@ -3415,7 +3477,7 @@ function netStatus(){
   const gh=netState.ghosts.length,el=$('net');
   el.classList.add('show');el.classList.toggle('off',!on);
   const kn=linked?'P2P':(netState.status==='online'?
-    (netState.kind==='ntfy'?(NTFY_BASE==='https://ntfy.sh'?'443':'自建443'):netState.kind==='mqtt'?'MQTT':''):
+    (netState.kind==='http'?'HTTP 443':netState.kind==='ntfy'?(NTFY_BASE==='https://ntfy.sh'?'443':'自建443'):netState.kind==='mqtt'?'MQTT':''):
     (bcState.peers>0?'本地':''));
   // 延迟：P2P 用 echo ping，中继用位置包到达龄中位数
   let lats=[];
@@ -3450,8 +3512,12 @@ function netTick(dt){
   const c=netState.chain[netState.ci];
   if(netState.status==='online'&&c){
     const pn=netState.peers.size;
-    const period=(c.k==='ntfy'?0.28:0.16)*(pn>=8?1.8:pn>=5?1.4:1); // 人多自适应降频
+    const base=(c.k==='ntfy'?0.28:0.16);
+    const period=base*(pn>=8?1.8:pn>=5?1.4:1); // 人多自适应降频
     if(clockT-netState.lastPub>period){netState.lastPub=clockT;netPublish();}
+    // HTTP 路径由独立墙钟定时器驱动（见 httpHeartbeat），不受帧率/后台标签节流影响
+    // HTTP 轮询没有 onclose：连续失败才说明中继断了，必须自己触发重连
+    if(c.k==='http'&&httpHealth.fails>=4){httpHealth.fails=0;netFail();return;}
     if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1&&clockT-netState.lastPing>25){
       netState.lastPing=clockT;try{netState.ws.send(new Uint8Array([0xC0,0x00]));}catch(_){}}
     // 用真实时间而非游戏时钟：低帧率/后台标签下大厅心跳不滞后
@@ -3504,7 +3570,7 @@ function netInfoRender(){
   let lats=[];for(const o of netState.peers.values())if(o.lat>0&&o.lat<9000)lats.push(o.lat);
   lats.sort((a,b)=>a-b);
   const lat=linked?(p2p.rtt||0):(lats.length?lats[Math.floor(lats.length/2)]:0);
-  const kn=linked?'P2P 直连':(st==='online'?(netState.kind==='ntfy'?'ntfy 443':'MQTT'):(bcState.peers>0?'同源多标签':'—'));
+  const kn=linked?'P2P 直连':(st==='online'?(netState.kind==='http'?'HTTP 443 轮询':netState.kind==='ntfy'?'ntfy 443':'MQTT'):(bcState.peers>0?'同源多标签':'—'));
   let h='';
   const row=(a,b)=>{h+='<div class="nRow"><span>'+a+'</span><b>'+b+'</b></div>';};
   row('状态',on?'<span style="color:#a9ffd0">已连接</span>':(st==='connecting'?'连接中…':'离线'));
@@ -4004,6 +4070,7 @@ window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
 window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
 window.NC_NAME=()=>lbPname;
+window.NC_PEERS=()=>[...netState.peers.values()].map(o=>({i:o.id,n:o.name,x:+o.x.toFixed(1),z:+o.z.toFixed(1)}));
 window.NC_NET=()=>({status:netState.status,kind:netState.kind,ci:netState.ci,
   chain:netState.chain.length,ws:netState.ws?netState.ws.readyState:-1,
   retryIn:Math.max(0,+(netRace.retryAt-Date.now()).toFixed(0)),backoff:netRace.backoff,

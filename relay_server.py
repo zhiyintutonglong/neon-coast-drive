@@ -6,7 +6,7 @@
 同一 WiFi 下手机与电脑直连，或部署到任意免费容器后公网联机。
 用法: python3 relay_server.py [端口]   默认 9001
 """
-import socket, threading, hashlib, base64, struct, sys, json
+import socket, threading, hashlib, base64, struct, sys, json, time, re, urllib.parse
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 9001
 HOST = '0.0.0.0'
@@ -170,14 +170,22 @@ def handle(c):
                 # ntfy 发布：同时推给 ntfy 订阅者与兼容的 MQTT 订阅者
                 broadcast_ntfy(topic, body)
                 with lock:
-                    ntfy_cache.append({'topic':topic,'message':body.decode('utf-8','replace')})
+                    ntfy_cache.append({'topic':topic,'message':body.decode('utf-8','replace'),'time':time.time()})
                     if len(ntfy_cache)>5000: ntfy_cache.pop(0)
                 log('POST', topic, len(body), body[:110].decode('utf-8','replace'))
                 http_response(c, 200, b'OK')
             elif method == 'GET' and '/json' in path:
+                # 与 ntfy.sh 一致：支持多主题逗号、since=<秒>s 时间窗
                 topic = path.split('/json')[0].lstrip('/')
-                with lock: items = [x for x in ntfy_cache if x['topic'] == topic]
-                out = ''.join(json.dumps(x, ensure_ascii=False)+'\n' for x in items)
+                qs = urllib.parse.parse_qs(path.split('?',1)[1] if '?' in path else '')
+                since = qs.get('since',['all'])[0]
+                win = float(since[:-1]) if since.endswith('s') and since[:-1].replace('.','').isdigit() else 0
+                topics = set(topic.split(','))
+                with lock:
+                    items = [x for x in ntfy_cache if x['topic'] in topics
+                             and (not win or time.time()-x.get('time',0) <= win)]
+                out = ''.join(json.dumps({k:v for k,v in x.items() if k!='time'},
+                                         ensure_ascii=False)+'\n' for x in items)
                 http_response(c, 200, out.encode('utf-8'), 'application/x-ndjson')
             else:
                 http_response(c, 200, b'NEON COAST relay OK. Use ?mqtt= or ?ntfy=\n')
