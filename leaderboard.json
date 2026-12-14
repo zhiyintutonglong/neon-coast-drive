@@ -63,31 +63,6 @@
       "kind": 5,
       "duplicate": 31
     },
-    "samples": [
-      {
-        "id": "1oeic84d",
-        "n": null,
-        "t": null,
-        "kind": null,
-        "at": 1797242810837
-      },
-      {
-        "dup": true,
-        "id": "legacy_starport",
-        "n": "星港·回声·M4X",
-        "t": 107,
-        "kind": "计时赛",
-        "at": 1797242811147
-      },
-      {
-        "dup": true,
-        "id": "xll216j18xr9",
-        "n": "星港·回声·M4X",
-        "t": 107,
-        "kind": "计时赛",
-        "at": 1797243248879
-      }
-    ],
     "at": "2026-12-14 22:06:56"
   },
   "bridge": {
