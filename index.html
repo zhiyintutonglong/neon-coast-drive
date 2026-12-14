@@ -2550,10 +2550,9 @@ function netPublish(){
 /* ---------- 全服跑单速度榜：借现有中继/直连/本地通道广播个人最佳，耗时越短越靠前 ----------
    每人只保留自己最快一单，收到的所有玩家成绩按 t 升序取前十；localStorage 持久化。 */
 const LB_KEY='nc_lb_v1',LB_PID_KEY='nc_pid',LB_PNAME_KEY='nc_pname',LB_MAX=120;
-/* 与服务端归档脚本对齐：身份 + 耗时 + 10 分钟时间桶，
-   既挡住重播包，又允许同一个人跑出多条（含两次相同耗时） */
-const lbBucket=o=>Math.floor((o.at||0)/600000);
-const lbKey=o=>o.id+'|'+(+o.t).toFixed(1)+'|'+lbBucket(o);
+/* 与服务端归档脚本对齐：身份 + 耗时。同名同耗时一律是重播包，
+   但不同耗时可以一人多条 —— 绝不按人取最快。 */
+const lbKey=o=>o.id+'|'+(+o.t).toFixed(1);
 /* 真·联网历史榜：仓库 leaderboard.json 是权威存档（GitHub Actions 定时聚合），
    同源读取不受公共中继可达性影响；成绩上报到 ntfy 专用主题供 Actions 收进历史。 */
 const LB_ARCHIVE='./leaderboard.json',LB_NTFY_TOPIC='neoncoast-v3-lb';
@@ -2608,14 +2607,14 @@ function lbHandle(d,silent,trusted){
   if(d.kind!=='计时赛')return false;
   const kind='计时赛';
   const at=(typeof d.at==='number'&&isFinite(d.at))?d.at:Date.now();
-  const nt=+t.toFixed(1),rid=lbKey({id:d.id,t:nt,at});
+  const nt=+t.toFixed(1),rid=lbKey({id:d.id,t:nt});
   /* 每条完赛是独立记录，一个人可以有很多条，按耗时升序排 TOP 10。
      只去掉「同一条成绩被重播」：旧版随机身份把同一次完赛以不同 id 反复入档，
      表现为同名 + 同耗时；不同耗时一律保留，绝不按人取最快。 */
   if(lbState.map.has(rid))return false;
   let dupKey=null;
   for(const [k,o] of lbState.map)
-    if(o.n===d.n&&o.t===nt&&Math.abs((o.at||0)-at)<600000){dupKey=k;break;}
+    if(o.n===d.n&&o.t===nt){dupKey=k;break;}
   const flush=()=>{lbState.dirty=true;
     if(!silent){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}};
   if(dupKey!==null){
@@ -2623,7 +2622,7 @@ function lbHandle(d,silent,trusted){
     if(d.id===lbPid&&!dupKey.startsWith(lbPid+'|')){
       const keep=lbState.map.get(dupKey);
       lbState.map.delete(dupKey);
-      lbState.map.set(lbKey({id:lbPid,t:nt,at:keep.at}),{...keep,id:lbPid});
+      lbState.map.set(lbKey({id:lbPid,t:nt}),{...keep,id:lbPid});
       flush();}
     return false;
   }

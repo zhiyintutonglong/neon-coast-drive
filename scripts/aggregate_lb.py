@@ -63,22 +63,18 @@ def rec(d):
             'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
 
 
-def bucket(o):
-    """10 分钟时间桶：允许同一个人在不同时间跑出完全相同的耗时（一人多条）。"""
-    return int((o.get('at') or 0) // 600000)
-
-
 def add(store, d):
+    """每条完赛是独立记录，一个人可以有很多条（不同耗时）。
+    但同名 + 同耗时一律视为同一次完赛的重播包，只保留最早一条 —— 旧版随机身份
+    与周期回播曾让 107.0s 反复入档，这里必须堵死。"""
     o = rec(d) if d.get('k') == 'score' else None
     if o is None:
         return False
-    key = (o['id'], o['t'], bucket(o))
+    key = (o['id'], o['t'])
     if key in store:
         return False
-    # 旧版随机身份把同一次完赛以不同 id 反复入档：同名 + 同耗时 + 时间接近视为重播
     for x in store.values():
-        if x['n'] == o['n'] and x['t'] == o['t'] and \
-           abs((x.get('at') or 0) - (o.get('at') or 0)) < 600000:
+        if x['n'] == o['n'] and x['t'] == o['t']:
             return False
     store[key] = o
     return True
@@ -176,7 +172,15 @@ def main():
     relay_ok = sum(1 for r in relay if r['ok'])
 
     cache.sort(key=lambda o: o.get('at') or 0, reverse=True)
-    live = cache[:LIVE_KEEP]
+    seen_live, live = set(), []
+    for o in cache:
+        k = (o['n'], o['t'])
+        if k in seen_live:
+            continue
+        seen_live.add(k)
+        live.append(o)
+        if len(live) >= LIVE_KEEP:
+            break
 
     entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
