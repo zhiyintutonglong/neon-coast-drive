@@ -1,0 +1,39 @@
+name: Aggregate global leaderboard
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/aggregate_lb.py'
+      - '.github/workflows/leaderboard.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leaderboard
+  cancel-in-progress: false
+
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pull cached scores and merge into history
+        run: python3 scripts/aggregate_lb.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add leaderboard.json
+          if git diff --cached --quiet; then
+            echo "no leaderboard change"
+          else
+            git commit -m "chore: sync global leaderboard history [skip ci]"
+            git push
+          fi
