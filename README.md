@@ -1,4 +1,4 @@
-# NEON COAST 3.5
+# NEON COAST 3.6
 
 20x20 city, 6 tuned cars, 90-degree cornering, first-person cockpit, cinematic post-processing,
 on-foot joystick + melee attacks + street NPCs, and simplified multiplayer.
@@ -15,4 +15,11 @@ Open the Pages URL on your phone to play.
 - `?room=3` fixes a room. `?mqtt=` / `?ntfy=` use a custom relay.
 
 ## Quality
+「画质」cycles 3 tiers: smooth (1x DPR), high (1.5x + bloom/ACES/4x MSAA), ultra (up to 3x DPR, 3-pass bloom, sharpening, chromatic aberration, contact shadow, refined HUD). Ultra auto-enables on flagship devices and steps down if frame time stays high.
+
+## Matchmaking
+Default room is a shared 20-minute public slice; a lobby topic broadcasts occupancy so lone players converge into the busiest room. Use `?room=N` for a private room. Street NPC count is 72.
+
+## Combat
+Real players, simulated cars, police cars and street NPCs are all attackable/stealable entities. Simulated cars fight back after being hit.
 「画质」 toggles high (DPR<=1.5, bloom/ACES/4x MSAA) and smooth (DPR 1, no post, no blur) modes.

@@ -98,7 +98,7 @@ def broadcast(sender, raw, topic):
     with lock: peers = [(x, v) for x, v in clients.items() if x is not sender]
     for x, v in peers:
         if v.get('subs') and any(matches(f,topic) for f in v['subs']): send_frame(x, raw, 2)
-        elif v.get('ntfy') and v['ntfy'] == nt:
+        elif v.get('ntfy') and nt and nt in v['ntfy'].lstrip('/').split(','):
             send_frame(x, json.dumps({'event': 'message', 'message': payload.decode('utf-8', 'replace')}).encode(), 1)
 
 def mqStr(s):
@@ -121,15 +121,21 @@ def broadcast_ntfy(topic, body):
     with lock: peers = [(x, v) for x, v in clients.items()]
     import re
     rm = re.search(r'r(\d+)', topic)
-    if 'sig' in topic:
-        try: sc = json.loads(body.decode('utf-8','replace')).get('code','')
-        except Exception: sc = ''
-        mt = 'neoncoast/v3/sig/' + str(sc)
+    try: bd = json.loads(body.decode('utf-8','replace'))
+    except Exception: bd = {}
+    if 'lobby' in topic:
+        mt = 'neoncoast/v3/lobby/r' + str(bd.get('r', 0))
+    elif 'sig' in topic:
+        mt = 'neoncoast/v3/sig/' + str(bd.get('code',''))
     else:
         mt = ('neoncoast/v3/r' + rm.group(1) + '/p') if rm else ('neoncoast/v3/' + topic)
+    msg = json.dumps({'event': 'message', 'topic': topic,
+                      'message': body.decode('utf-8', 'replace')}).encode()
     for x, v in peers:
-        if v.get('ntfy') == topic:
-            send_frame(x, json.dumps({'event': 'message', 'message': body.decode('utf-8', 'replace')}).encode(), 1)
+        # ntfy 支持逗号分隔多主题订阅（房间 + 大厅）
+        nt = (v.get('ntfy') or '').lstrip('/').split(',')
+        if topic in nt:
+            send_frame(x, msg, 1)
         elif v.get('subs') and any(matches(f,mt) for f in v['subs']):
             send_frame(x, mqtt_pub_raw(mt, body), 2)
 

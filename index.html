@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 3.5 · 霓虹海岸：自由之城</title>
+<title>NEON COAST 3.6 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -104,6 +104,17 @@ body.lowq .glass,body.lowq .btn{backdrop-filter:none;-webkit-backdrop-filter:non
 #bJob span{font-size:18px;color:#ffd45e}
 /* 面板输入区要能选字/滚动，别被全局 touch-action:none 吃掉 */
 #p2pPanel,#p2pPanel input{touch-action:auto;user-select:text;-webkit-user-select:text}
+/* ---- 超级画质：只在高分屏旗舰上生效的精修层，不改布局不加按钮 ---- */
+body.ultra .glass{background:linear-gradient(160deg,rgba(28,34,72,.58),rgba(8,12,32,.52));border-color:rgba(190,230,255,.26);box-shadow:0 10px 34px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.16),0 0 22px rgba(80,180,255,.10)}
+body.ultra .btn{border-color:rgba(190,230,255,.34);box-shadow:0 6px 22px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.18)}
+body.ultra #spd{text-shadow:0 0 8px rgba(150,245,255,.9),0 0 26px rgba(90,230,255,.6)}
+body.ultra #mTitle{text-shadow:0 0 8px rgba(150,245,255,.85),0 0 22px rgba(80,220,255,.5)}
+body.ultra #cash{text-shadow:0 0 10px rgba(255,200,100,.5)}
+body.ultra #mapWrap{border-color:rgba(160,240,255,.72);box-shadow:0 0 30px rgba(60,220,255,.34),inset 0 0 26px rgba(0,0,0,.5)}
+body.ultra #bJob{border-color:rgba(255,225,140,.95);box-shadow:0 0 22px rgba(255,190,80,.55),inset 0 1px 0 rgba(255,255,255,.25),0 4px 18px rgba(0,0,0,.3)}
+body.ultra #nav{border-color:rgba(160,240,255,.85);box-shadow:0 0 30px rgba(80,220,255,.45)}
+body.ultra #toast{font-size:18px;border-color:rgba(255,170,220,.42);text-shadow:0 0 18px rgba(255,130,200,.85)}
+body.ultra #stars b.on{text-shadow:0 0 8px rgba(255,215,110,1),0 0 20px rgba(255,170,50,.85)}
 
 #net{position:absolute;left:160px;top:12px;transform:none;display:none;align-items:center;gap:6px;padding:5px 10px;border-radius:14px;font-size:10px;font-weight:800;letter-spacing:.4px;z-index:3;white-space:nowrap}
 #net.show{display:flex}
@@ -476,7 +487,7 @@ function put(m,i,x,y,z,sx,sy,sz,ry){
 }
 
 /* ---------- 地面 / 海 / 堤道 ---------- */
-let headGlowMesh;
+let headGlowMesh,contactShadow;
 {
   const g=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,WORLD),MAT.ground);
   g.rotation.x=-Math.PI/2; g.position.y=-0.03; scene.add(g);
@@ -491,6 +502,11 @@ let headGlowMesh;
   const headGlowGeo=new THREE.PlaneGeometry(1,1);headGlowGeo.rotateX(-Math.PI/2);
   headGlowMesh=new THREE.Mesh(headGlowGeo,MAT.headGlow);
   headGlowMesh.scale.set(7,1,26);headGlowMesh.position.y=0.09;scene.add(headGlowMesh);
+  // 旗舰档专属：软接触阴影，让车/人真正「压」在路面上而不是浮着
+  contactShadow=new THREE.Mesh(new THREE.CircleGeometry(1,20),
+    new THREE.MeshBasicMaterial({color:0x050914,transparent:true,opacity:0.34,depthWrite:false,fog:false}));
+  contactShadow.rotation.x=-Math.PI/2;contactShadow.position.y=0.055;
+  contactShadow.visible=false;scene.add(contactShadow);
 }
 
 /* ---------- 流式实例化系统 ----------
@@ -728,10 +744,11 @@ function enterCar(idx){
 /* 抢「实体」车：真人玩家开的车、警车，和抢交通车走同一套犯罪流程 */
 function stealEntity(s){
   const a=s.a,o=s.o;
-  if(s.kind==='player'){
+  if(s.kind==='player'||s.kind==='ghost'){
     car.pos.set(a.rx,0,a.rz);car.yaw=a.ry;car.v=0;
     carType=clamp(a.c|0,0,CARS.length-1);setCar(carType);
-    sendAct(a.id,'steal');
+    if(s.kind==='player')sendAct(a.id,'steal');
+    else a.ko=16;   // 模拟车真的被开走，暂时不再出现
     toast('抢走 '+a.name+' 的 '+CARS[carType].name,2.4);
   }else{
     car.pos.copy(o.p);car.yaw=o.yaw;car.v=0;
@@ -855,7 +872,7 @@ const cBeaconB=new THREE.InstancedMesh(BOX,MAT.beaconB,6);
 for(let i=0;i<6;i++)cops.push({p:new THREE.Vector3(),yaw:0,spd:0,active:false,cool:0});
 let wanted=0,escapeT=0,bust=0,policeFlash=0,crimeCool=0,copHitCount=0;
 let pedHitCool=0,downT=0;   // 撞人节流 / 被联机玩家击倒的短暂眩晕
-let crashT=0,resetGrace=0,crashFrame=-9; // 纠缠计时 / 重置免疫期 / 最近碰撞帧
+let crashT=0,resetGrace=0,crashFrame=-9,crashHint=0; // 纠缠计时 / 重置免疫期 / 最近碰撞帧 / 卡住提示节流
 // 连续抢车才会让警方「加速追击」：窗口内累计次数与热度计时
 const jackTimes=[]; let heat=0;
 const JACK_WINDOW=45,JACK_LIMIT=3,HEAT_TIME=22;
@@ -921,8 +938,11 @@ function updateCops(dt){
     // 只有「短时间内连续抢车」触发 heat 时才额外提速
     const target=(CARS[carType].vmax*0.70+wanted*0.8+(dist>70?2:0))*(heat>0?1.22:1);
     o.spd=lerp(o.spd,target,1-Math.exp(-1.8*dt));
-    // 玩家步行时警车到跟前会停下包围，不再一路冲过去，否则「没在车上的人」永远抓不到
-    if(mode==='foot'&&dist<16)o.spd=lerp(o.spd,0,1-Math.exp(-3.5*dt));
+    // 玩家步行时警车到跟前立刻停稳包围；冲过去就永远抓不到「没在车上的人」
+    if(mode==='foot'&&dist<18){
+      o.spd=lerp(o.spd,0,1-Math.exp(-8*dt));
+      if(dist<14)o.spd=0;
+    }
     o.p.x-=Math.sin(o.yaw)*o.spd*dt; o.p.z-=Math.cos(o.yaw)*o.spd*dt;
     // 建筑推出
     for(const b of boxesNear(o.p.x,o.p.z)){
@@ -1259,7 +1279,7 @@ function updateDayNight(dt){
 }
 
 /* ---------- 街头 NPC / 可攻击元素 / 徒手攻击 ---------- */
-const PED_CAP=26;
+const PED_CAP=72;   // 街头人气：两个 InstancedMesh 承载，draw call 不变
 const pedBody=peerMeshLike(PED_CAP,new THREE.MeshStandardMaterial({color:0xffffff,metalness:0.05,roughness:0.85}));
 const pedHead=peerMeshLike(PED_CAP,new THREE.MeshLambertMaterial({color:0xf0c49a,emissive:0x38261a}));
 pedBody.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(PED_CAP*3),3);
@@ -1271,8 +1291,9 @@ const PED_COL=[0xff77b4,0x7ef0ff,0xffd45e,0x9dff6a,0xa98cff,0xff8a5c,0x63ffa0,0x
 function spawnPeds(){
   peds.length=0;
   for(let i=0;i<PED_CAP;i++){
-    const axis=i%2,idx=2+((i*5)%17),lane=(i%3-1)*5.2;
-    peds.push({axis,idx,lane,s:rand(-EXT,EXT),spd:rand(2.2,4.6)*(i%2?1:-1),
+    // 全城随机街区 + 随机车道 + 随机相位，避免大量 NPC 挤在同一条路同一个点
+    const axis=i%2,idx=1+Math.floor(rand(0,GRID-2)),lane=rand(-6.2,6.2);
+    peds.push({axis,idx,lane,s:rand(-EXT+6,EXT-6),spd:rand(2.2,4.6)*(Math.random()<0.5?1:-1),
       x:0,z:0,yaw:0,alive:true,resp:0,color:PED_COL[i%PED_COL.length],
       turnCool:0,bob:rand(0,6)});
   }
@@ -1393,8 +1414,11 @@ function doAttack(){
   }else if(t.type==='palm'){
     cash+=5;floatText('+$5',t.x,t.z);hitBurst(t.x,t.z,0x63ffa0);beep(320,0.08);
   }else if(t.type==='actor'){
-    cash+=8;floatText('+$8 击退',t.x,t.z);hitBurst(t.x,t.z,0x7ef0ff);
-    t.obj.x+=Math.sin(foot.yaw)*-2;t.obj.z+=Math.cos(foot.yaw)*-2;beep(420,0.09);
+    // 模拟车是实体：扣血、击退、进入反击状态，击倒给更多钱并暂时退场
+    const g=t.obj,kx=Math.sin(foot.yaw)*-3.2,kz=Math.cos(foot.yaw)*-3.2;
+    const ko=ghostHit(g,42,kx,kz,true);
+    if(!ko){cash+=12;floatText('+$12 击中车手',t.x,t.z);}
+    addWanted(1,'袭击车手','assault');beep(200,0.12);
   }else{
     cash+=3;floatText('+$3',t.x,t.z);hitBurst(t.x,t.z,0xffd45e);beep(260,0.08);
   }
@@ -1517,16 +1541,48 @@ hold($('bSound'),()=>{muted=!muted;if(muted&&egain)egain.gain.value=0;$('bSound'
 hold($('bFull'),()=>{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});else toast('请用浏览器菜单全屏',1.8);});
 if(!document.documentElement.requestFullscreen)$('bFull').style.display='none';
 hold($('bView'),()=>toggleView());
-function applyQuality(high){
-  POST.on=high;
-  renderer.setPixelRatio(high?Math.min(window.devicePixelRatio||1,1.5):1);
-  document.body.classList.toggle('lowq',!high);
-  if(high)resizePost();
-  $('bQuality').style.background=high?'linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))':'';
+/* 三档：0 流畅 / 1 高画质 / 2 超级画质（旗舰专用） */
+const QUALITY=['流畅模式','高画质','超级画质'];
+function detectTier(){
+  try{
+    const dpr=window.devicePixelRatio||1,mem=navigator.deviceMemory||0,
+          cores=navigator.hardwareConcurrency||0,gl=renderer.getContext();
+    const maxTex=gl.getParameter(gl.MAX_TEXTURE_SIZE)||0;
+    const webgl2=typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext;
+    if(mem&&mem<=2||cores&&cores<=2)return 0;
+    // 万元旗舰特征：3x 屏 + 8G 内存 + 8 核 + 16K 纹理 + WebGL2
+    if(webgl2&&dpr>=2.8&&(mem>=8||cores>=8)&&maxTex>=16384)return 2;
+  }catch(_){}
+  return 1;
+}
+let qCooldown=0;
+function applyQuality(lv,quiet){
+  lv=clamp(lv|0,0,2);POST.level=lv;POST.on=lv>0;
+  const dpr=window.devicePixelRatio||1;
+  renderer.setPixelRatio(lv===0?1:(lv===1?Math.min(dpr,1.5):Math.min(dpr,3)));
+  document.body.classList.toggle('lowq',lv===0);
+  document.body.classList.toggle('ultra',lv===2);
+  if(POST.on)resizePost();
+  // 后处理参数按档位：超级档更亮的霓虹、更柔光晕、锐化、色差、更细颗粒
+  const u=matComp.uniforms;
+  const cfg=lv===2?{b:1.16,th:0.70,vig:0.19,grain:0.0032,exp:1.34,ca:0.0024,sharp:0.30,sat:1.10,far:1300,near:260}
+                  :{b:0.88,th:0.79,vig:0.24,grain:0.006,exp:1.30,ca:0.0012,sharp:0.0,sat:1.0,far:1000,near:230};
+  if(lv===0){cfg.far=700;cfg.near=170;}
+  POST.strength=cfg.b;matBright.uniforms.uThreshold.value=cfg.th;
+  u.uVig.value=cfg.vig;u.uGrain.value=cfg.grain;u.uExposure.value=cfg.exp;
+  u.uCA.value=cfg.ca;u.uSharp.value=cfg.sharp;u.uSat.value=cfg.sat;
+  scene.fog.near=cfg.near;scene.fog.far=cfg.far;
+  if(contactShadow)contactShadow.visible=lv===2;
+  $('bQuality').style.background=lv===2
+    ?'linear-gradient(145deg,rgba(255,212,94,.55),rgba(190,90,180,.3))'
+    :(lv===1?'linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))':'');
+  lastStreamX=1e9;
+  if(!quiet)toast(QUALITY[lv]+(lv===2?' · 3× 分辨率 / 电影级泛光 / 锐化 / 色差'
+    :(lv===1?' · 泛光 / ACES / 4× MSAA':' · 1× 分辨率 / 关后处理 / 关模糊')),2.4);
 }
 hold($('bQuality'),()=>{
-  applyQuality(!POST.on);
-  toast(POST.on?'高画质 · 泛光 / 色调映射 / 4× MSAA':'流畅模式 · 1× 分辨率 / 关后处理 / 关模糊',2);
+  applyQuality((POST.level+1)%3);
+  qCooldown=clockT+4;   // 刚手动切档，给 4 秒不触发自动降级
 });
 const wheel=$('wheel'),wheelInner=$('wheelInner'),cockpit=$('cockpit');
 const MAXA=100;   // 满舵角（度）：触屏单手转动即可打到底
@@ -1596,7 +1652,7 @@ function resetCar(){
   const nyaw=alongX?(fx>=0?-Math.PI/2:Math.PI/2):(fz<=0?0:Math.PI);
   car.pos.set(nx,0,nz);car.yaw=nyaw;car.v=0;car.steer=0;
   // 彻底解除撞车状态：清卡死计时、碰撞冷却、纠缠计时、侧滑、眩晕，并给一段碰撞免疫
-  car.stuck=0;car.hitCool=0;car.slip=0;crashT=0;downT=0;resetGrace=1.4;
+  car.stuck=0;car.hitCool=0;car.slip=0;crashT=0;downT=0;resetGrace=1.4;crashHint=-9;
   setWheelAngle(0);
   // 落点净空：把传送点 10m 内的交通车/警车挪开，避免「刚重置又撞上同一辆」
   const clearAround=(x,z)=>{
@@ -1726,7 +1782,7 @@ function updateCar(dt){
 
 /* ---------- 步行模式 ---------- */
 function updateFoot(dt){
-  // 摇杆方向 = 屏幕方向，按相机/人物朝向映射到世界方向；键盘 WASD 仍可作后备
+  // 摇杆方向 = 屏幕方向，按【相机】朝向映射；人物转身与镜头解耦，转圈时不会越推越歪
   let jx=joy.x,jy=joy.y;
   if(Math.abs(jx)<0.02&&Math.abs(jy)<0.02){
     jx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0);
@@ -1736,11 +1792,12 @@ function updateFoot(dt){
   let mag=clamp(Math.hypot(jx,jy),0,1);
   if(downT>0)mag=0;   // 被击倒短暂失能
   if(mag>0.06){
-    const fX=-Math.sin(foot.yaw),fZ=-Math.cos(foot.yaw),rX=-fZ,rZ=fX;
+    const fX=-Math.sin(camYaw),fZ=-Math.cos(camYaw),rX=-fZ,rZ=fX;
     let wx=rX*jx-fX*jy,wz=rZ*jx-fZ*jy;
     const wl=Math.hypot(wx,wz)||1;wx/=wl;wz/=wl;
     const want=Math.atan2(-wx,-wz);
-    foot.yaw+=Math.atan2(Math.sin(want-foot.yaw),Math.cos(want-foot.yaw))*(1-Math.exp(-12*dt));
+    // 人物快速转身（14/s），但镜头另算；摇杆参考系稳定，不会自己带偏自己
+    foot.yaw+=Math.atan2(Math.sin(want-foot.yaw),Math.cos(want-foot.yaw))*(1-Math.exp(-14*dt));
     const max=mag>0.82?14:9.5;   // 摇杆推到底自动奔跑
     foot.v=lerp(foot.v,max*mag,1-Math.exp(-8*dt));
   }else foot.v*=Math.exp(-9*dt);
@@ -1772,8 +1829,9 @@ function updateFoot(dt){
     const q=clamp(person.userData.punch/0.22,0,1);
     if(person.userData.arms){person.userData.arms[0].rotation.x=-q*1.5;person.userData.arms[1].rotation.x=-q*1.1;}
   }else if(person.userData.arms){person.userData.arms[0].rotation.x=-sw*0.5;person.userData.arms[1].rotation.x=sw*0.5;}
-  // 相机朝向独立平滑（3.2/s），不再直接用瞬时 foot.yaw；这是「下车后镜头乱晃」的根因
-  camYaw+=Math.atan2(Math.sin(foot.yaw-camYaw),Math.cos(foot.yaw-camYaw))*(1-Math.exp(-3.2*dt));
+  // 相机朝向带 ±0.32rad 死区慢跟：小幅度修正方向镜头完全不动，摇杆手感才稳
+  const dy=Math.atan2(Math.sin(foot.yaw-camYaw),Math.cos(foot.yaw-camYaw));
+  if(Math.abs(dy)>0.32)camYaw+=(dy-Math.sign(dy)*0.32)*(1-Math.exp(-2.6*dt));
   const cfx=-Math.sin(camYaw),cfz=-Math.cos(camYaw);
   let nf;
   if(view==='first'){
@@ -1783,9 +1841,11 @@ function updateFoot(dt){
     camera.lookAt(tmpLook);
     nf=72;
   }else{
-    tmpOff.set(0,3.4,7.4).applyAxisAngle(YAX,camYaw);
+    // 跑动时略微拉远抬高，视野更开阔；静止收回，贴身感更强
+    const back=7.4+clamp(Math.abs(foot.v)/14,0,1)*1.3;
+    tmpOff.set(0,3.4+clamp(Math.abs(foot.v)/14,0,1)*0.35,back).applyAxisAngle(YAX,camYaw);
     tmpDes.copy(foot.pos).add(tmpOff);
-    camera.position.lerp(tmpDes,1-Math.exp(-3.6*dt));
+    camera.position.lerp(tmpDes,1-Math.exp(-4.2*dt));
     // 穿楼保护：一次性水平拉近，不累加高度
     for(const b of boxesNear(camera.position.x,camera.position.z)){
       if(camera.position.y<b.h&&camera.position.x>b.x-b.hx&&camera.position.x<b.x+b.hx&&
@@ -1796,7 +1856,7 @@ function updateFoot(dt){
     tmpLook.set(foot.pos.x+cfx*3,1.5,foot.pos.z+cfz*3);camera.lookAt(tmpLook);
     nf=64;
   }
-  if(Math.abs(camera.fov-nf)>0.2){camera.fov=lerp(camera.fov,nf,1-Math.exp(-4*dt));camera.updateProjectionMatrix();}
+  if(Math.abs(camera.fov-nf)>0.2){camera.fov=lerp(camera.fov,nf,1-Math.exp(-6*dt));camera.updateProjectionMatrix();}
   // 可上车检测
   let bd=49,idx=-1;
   for(let i=0;i<traffic.length;i++){
@@ -1806,10 +1866,10 @@ function updateFoot(dt){
   nearCar=bd<49?idx:-1;
   // 联机真人 / 警车也是「实体」：步行靠近在开的车就能抢
   nearSteal=null;let sd=49;
-  if(!downT)for(const a of netState.peers.values()){
-    if(a.m!=='drive')continue;
+  if(!downT)for(const a of netActors()){
+    if(!a.ghost&&a.m!=='drive')continue;
     const d=(a.rx-foot.pos.x)**2+(a.rz-foot.pos.z)**2;
-    if(d<sd){sd=d;nearSteal={kind:'player',a};}
+    if(d<sd){sd=d;nearSteal={kind:a.ghost?'ghost':'player',a};}
   }
   if(!downT)for(const o of cops){
     if(!o.active)continue;
@@ -1819,8 +1879,8 @@ function updateFoot(dt){
   const own=foot.pos.distanceToSquared(parked)<49;
   if(nearSteal||nearCar>=0||own)$('enterHint').classList.add('show');
   else $('enterHint').classList.remove('show');
-  if(nearSteal)$('enterHint').textContent=nearSteal.kind==='player'
-    ?'抢 '+nearSteal.a.name.slice(0,6)+' 的车':'抢警车';
+  if(nearSteal)$('enterHint').textContent=nearSteal.kind==='cop'?'抢警车'
+    :'抢 '+nearSteal.a.name.slice(0,6)+' 的车';
   else if(nearCar>=0)$('enterHint').textContent='抢这辆车';
   else if(own)$('enterHint').textContent='上自己的车';
 }
@@ -1871,15 +1931,25 @@ try{
 }catch(_){bcState.ch=null;}
 const sigState={code:'',role:'',offer:null,answer:null,offerSeen:'',active:false,
   lastSend:-9,room:0,deadline:0,stuckSince:0};
+const LOBBY_TOPIC=NET_TOPIC+'/lobby',LOBBY_NTFY='neoncoast-v3-lobby';
+const PUBLIC_SLICE=20*60*1000;   // 每 20 分钟换一个公共房间，避免一房永远挤满
+function publicRoom(){return 1+Math.floor(Date.now()/PUBLIC_SLICE)%ROOM_N;}
+const lobbyState={peers:new Map(),lastPub:0,lastMatch:0,lockedUntil:0,forced:false};
 (function netInit(){
   netState.id=Math.random().toString(36).slice(2,10);
   const A=['霓虹','海湾','夜行','落日','午夜','疾风','棕榈','电波','星港','橘色'];
   const B=['车手','浪人','旅者','飞鱼','游隼','信标','快门','回声','骑士','气泡'];
   netState.name=A[Math.floor(Math.random()*A.length)]+'·'+B[Math.floor(Math.random()*B.length)];
-  let r=0;try{r=+(localStorage.getItem('nc_room')||0);}catch(_){}
-  try{const qr=new URLSearchParams(location.search).get('room');if(qr&&+qr>=1&&+qr<=ROOM_N)r=+qr;}catch(_){}
-  netState.room=r>=1&&r<=ROOM_N?r:1+Math.floor(Math.random()*ROOM_N);
-  try{localStorage.setItem('nc_room',netState.room);}catch(_){}
+  let r=0;
+  try{const q=new URLSearchParams(location.search).get('room');
+    if(q&&+q>=1&&+q<=ROOM_N){r=+q;lobbyState.forced=true;}}catch(_){}
+  if(!r)try{
+    // 旧版随机房间不再沿用；只在同一个 20 分钟时间片内保留会话
+    const lr=+(localStorage.getItem('nc_room')||0),lt=+(localStorage.getItem('nc_room_at')||0);
+    if(lr>=1&&lr<=ROOM_N&&Date.now()-lt<PUBLIC_SLICE&&lr===publicRoom())r=lr;
+  }catch(_){}
+  netState.room=r||publicRoom();
+  try{localStorage.setItem('nc_room',netState.room);localStorage.setItem('nc_room_at',Date.now());}catch(_){}
 })();
 function mqStr(s){const b=mqEnc.encode(s);return [b.length>>8,b.length&255,...b];}
 function mqLen(n){const o=[];do{let d=n%128;n=Math.floor(n/128);if(n>0)d|=128;o.push(d);}while(n>0);return o;}
@@ -1888,7 +1958,7 @@ const mqConnect=()=>mqPack(0x10,[...mqStr('MQTT'),4,0x02,0,60,...mqStr('nc'+netS
 const mqSub=t=>mqPack(0x82,[0,1,...mqStr(t),0]);
 // 一次 SUBSCRIBE 携带多个 filter：房间位置 + 本人联机码信令，避免第二次订阅覆盖前者
 const mqSubs=ts=>mqPack(0x82,[0,1,...ts.flatMap(t=>[...mqStr(t),0])]);
-function netFilters(){return [netRoomTopic()+'/+',SIG_TOPIC+'/'+(sigState.code||'+')];}
+function netFilters(){return [netRoomTopic()+'/+',LOBBY_TOPIC+'/+',SIG_TOPIC+'/'+(sigState.code||'+')];}
 function mqPub(t,p){const a=mqStr(t),b=mqEnc.encode(p);return mqPack(0x30,[...a,...b]);}
 function netRoomTopic(){return NET_TOPIC+'/r'+netState.room;}
 function ntfyTopic(){return 'neoncoast-v3-r'+netState.room;}
@@ -1934,7 +2004,7 @@ function connectMQTT(c){
 }
 function connectNtfy(c){
   // ntfy.sh 公共主题：订阅走 wss(443)，发布走 HTTPS POST(443)
-  let ws;try{ws=new WebSocket(ntfyWsBase()+'/'+c.topic+'/ws');}catch(e){return netFail();}
+  let ws;try{ws=new WebSocket(ntfyWsBase()+'/'+c.topic+','+LOBBY_NTFY+'/ws');}catch(e){return netFail();}
   netState.ws=ws;
   const tm=setTimeout(()=>{if(ws.readyState!==1){try{ws.close();}catch(_){}}},2600);
   ws.onopen=()=>{clearTimeout(tm);netOnline(c.label);};
@@ -1942,7 +2012,8 @@ function connectNtfy(c){
     try{const m=JSON.parse(e.data);
       if(m.event!=='message'||!m.message||m.message.length>8192)return;
       const d=JSON.parse(m.message);
-      if(d&&d.k==='act'&&d.r===netState.room)netAct(d);
+      if(d&&d.k==='lobby')lobbyHandle(d);
+      else if(d&&d.k==='act'&&d.r===netState.room)netAct(d);
       else if(d&&d.r===netState.room&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
     }catch(_){}
   };
@@ -1953,7 +2024,7 @@ function sigSubscribeFor(code){
   const c=netState.chain[netState.ci];if(!c)return;
   if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
     // 只订阅自己联机码的信令主题，避免收公共代理上其他房间的全部 offer
-    try{netState.ws.send(mqSubs([netRoomTopic()+'/+',SIG_TOPIC+'/'+(code||'+')]));}catch(_){}
+    try{netState.ws.send(mqSubs(netFilters()));}catch(_){}
   }
 }
 function sigSubscribe(){
@@ -1968,7 +2039,7 @@ function sigSubscribe(){
 }
 function netOnline(label){
   if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
-  netState.status='online';sigSubscribe();netPublish();netStatus();
+  netState.status='online';sigSubscribe();netPublish();publishLobby();netStatus();
   const cc=netState.chain[netState.ci];
   if(cc){LAST_OK=cc.url||cc.label;try{localStorage.setItem('nc_relay_ok',LAST_OK);}catch(_){}}
   toast('已联机 · '+label+' · 房间 R'+netState.room,2.2);beep(880,0.1);
@@ -2028,6 +2099,10 @@ function netPacket(h,body){
       try{sigHandle(JSON.parse(mqDec.decode(body.subarray(2+tl))));}catch(_){}
       return;
     }
+    if(topic.indexOf(LOBBY_TOPIC+'/')===0){
+      try{lobbyHandle(JSON.parse(mqDec.decode(body.subarray(2+tl))));}catch(_){}
+      return;
+    }
     if(topic.indexOf(netRoomTopic()+'/')!==0)return;
     try{
       const d=JSON.parse(mqDec.decode(body.subarray(2+tl)));
@@ -2035,6 +2110,56 @@ function netPacket(h,body){
       else if(d&&d.i&&d.i!==netState.id&&typeof d.x==='number'&&typeof d.z==='number')netPeer(d);
     }catch(_){}
   }
+}
+/* ---------- 陌生人自动匹配：大厅广播在线人数，把独处玩家汇聚到热闹房间 ---------- */
+function lobbyPacket(){return {k:'lobby',id:netState.id,r:netState.room,
+  n:netState.peers.size+(netState.status==='online'?1:0)+bcState.peers,at:Date.now()};}
+function publishLobby(){
+  if(netState.status!=='online')return;
+  const s=JSON.stringify(lobbyPacket()),c=netState.chain[netState.ci];if(!c)return;
+  if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
+    try{netState.ws.send(mqPub(LOBBY_TOPIC+'/r'+netState.room,s));}catch(_){}
+  }else if(c.k==='ntfy'){
+    fetch(NTFY_BASE+'/'+LOBBY_NTFY,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
+  }
+}
+function lobbyHandle(d){
+  if(!d||d.k!=='lobby'||d.id===netState.id)return;
+  if(typeof d.id!=='string'||d.id.length<1||d.id.length>32)return;
+  const r=+d.r;if(!(r>=1&&r<=ROOM_N))return;
+  const n=clamp(+d.n||1,1,20);
+  if(typeof d.at!=='number'||Math.abs(Date.now()-d.at)>15000)return;
+  lobbyState.peers.set(d.id,{r,n,at:Date.now()});
+}
+function roomOccupancy(){
+  const m=new Map();
+  for(const o of lobbyState.peers.values()){
+    if(Date.now()-o.at>12000)continue;
+    m.set(o.r,Math.max(m.get(o.r)||0,o.n));
+  }
+  return m;
+}
+function lobbyMatch(){
+  if(lobbyState.forced||p2p.dc.length||netState.status!=='online')return;
+  if(Date.now()<lobbyState.lockedUntil)return;
+  const occ=roomOccupancy(),mine=netState.peers.size+1;
+  let bestR=0,bestN=0;
+  for(const [r,n] of occ)if(n<8&&n>bestN){bestN=n;bestR=r;}
+  // 自己独处、别人房间有人就过去；或对方明显更热闹（避免两边来回横跳）
+  if(bestR&&bestR!==netState.room&&(mine<=1||bestN>=mine+2)){
+    lobbyState.lockedUntil=Date.now()+60000;
+    netSwitchRoom(bestR,'已匹配到路人房 R'+bestR+' · '+bestN+' 人');
+  }
+}
+function netSwitchRoom(r,msg){
+  if(!(r>=1&&r<=ROOM_N)||r===netState.room)return;
+  netState.room=r;sigState.room=r;
+  try{localStorage.setItem('nc_room',r);localStorage.setItem('nc_room_at',Date.now());}catch(_){}
+  netState.peers.clear();lobbyState.peers.clear();lobbyState.lastPub=0;
+  const ci=netState.ci;
+  buildChain();netState.ci=clamp(ci,0,netState.chain.length-1);
+  closeWs();netState.status='connecting';netConnect();netStatus();
+  if(msg)toast(msg,2.4);
 }
 function colorFromId(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;
   return NET_COLORS[h%NET_COLORS.length];}
@@ -2067,7 +2192,7 @@ function netPeer(d){
   o.lat=clamp(Date.now()-(d.at||Date.now()),0,9999);
 }
 /* ---------- 联机实体之间的攻击 / 抢车：只发一个轻量动作事件，接收端自己演算 ---------- */
-const ACT_KINDS=['down','steal'];
+const ACT_KINDS=['down','steal','ram'];
 function sendAct(to,a){
   if(!to||ACT_KINDS.indexOf(a)<0)return;
   const s=JSON.stringify({k:'act',id:netState.id,to,a,r:netState.room,at:Date.now()});
@@ -2093,6 +2218,14 @@ function netAct(d){
     if(mode==='drive')car.v*=0.5;
     toast('被 '+who+' 击倒 · 短暂失能',2.4);beep(150,0.22);
     hitBurst(car.pos.x,car.pos.z,0xff6a8a);
+  }else if(d.a==='ram'){
+    // 被其他玩家的车撞：击退、掉钱、短暂失能（对方本地已演算过奖励）
+    downT=Math.max(downT,mode==='drive'?0.7:1.4);
+    cash=Math.max(0,cash-12);
+    if(mode==='drive')car.v*=0.6;
+    else{foot.pos.x+=rand(-1.5,1.5);foot.pos.z+=rand(-1.5,1.5);}
+    shake=0.3;beep(150,0.2);hitBurst(car.pos.x,car.pos.z,0xff6a8a);
+    toast('被 '+who+' 撞了 · 掉 $12',2);
   }else if(d.a==='steal'){
     if(mode==='drive'){
       exitCar();
@@ -2130,22 +2263,114 @@ function spawnGhosts(){
   const names=['模拟·橙湾','模拟·薄荷','模拟·紫电','模拟·青柠'];
   for(let i=0;i<3;i++){
     const axis=i%2,idx=3+((i*5)%15),lane=i%2?4.2:-4.2,s=rand(-EXT,EXT),spd=rand(11,19)*(i%2?1:-1);
-    netState.ghosts.push({axis,idx,lane,s,spd,x:0,z:0,yaw:0,rx:0,rz:0,ry:0,
-      name:names[i],color:NET_COLORS[i+2],ghost:true});
+    netState.ghosts.push({id:'ghost_'+i,axis,idx,lane,s,spd,x:0,z:0,yaw:0,rx:0,rz:0,ry:0,
+      name:names[i],color:NET_COLORS[i+2],ghost:true,
+      hp:100,stun:0,ko:0,aggro:0,cool:rand(1,3),hitCool:0,ox:0,oz:0,c:i%CARS.length});
   }
   updateGhosts(0);
 }
+/* 模拟车不再只是背景板：可被击倒、会反击冲撞玩家、彼此之间也会碰撞 */
+function ghostDown(g,byPlayer){
+  g.ko=rand(9,15);g.hp=0;g.stun=0;g.aggro=0;
+  if(byPlayer){cash+=40;floatText('+$40 击倒 '+g.name.slice(0,6),g.x,g.z);
+    toast('击倒 '+g.name+' · 暂时退场',1.8);beep(190,0.18);}
+}
+function ghostHit(g,dmg,kx,kz,byPlayer){
+  if(g.ko>0||g.hitCool>0)return false;
+  g.hitCool=0.45;g.hp-=dmg;g.stun=Math.max(g.stun,0.7);
+  g.aggro=6;                       // 挨打后进入反击状态
+  g.ox=clamp((g.ox||0)+kx,-16,16);g.oz=clamp((g.oz||0)+kz,-16,16);
+  hitBurst(g.x,g.z,0xffa86a);beep(240,0.1);
+  if(g.hp<=0){ghostDown(g,byPlayer);return true;}
+  return false;
+}
+function ghostRespawn(g){
+  g.ko=0;g.hp=100;g.stun=0;g.aggro=0;g.cool=0;g.ox=0;g.oz=0;g.hitCool=0;
+  g.axis=Math.random()<0.5?0:1;g.idx=1+Math.floor(rand(0,GRID-2));
+  g.lane=rand(-6.2,6.2);g.s=rand(-EXT+6,EXT-6);
+  g.spd=rand(11,19)*(Math.random()<0.5?1:-1);
+}
 function updateGhosts(dt){
   for(const g of netState.ghosts){
+    if(g.hitCool>0)g.hitCool-=dt;
+    if(g.cool>0)g.cool-=dt;
+    if(g.ko>0){g.ko-=dt;if(g.ko<=0)ghostRespawn(g);continue;}
+    if(g.stun>0){g.stun-=dt;g.spd*=Math.exp(-3*dt);}
+    const dx=car.pos.x-g.x,dz=car.pos.z-g.z,dist=Math.hypot(dx,dz);
+    // 反击 AI：被玩家打过、或玩家太近时，朝玩家冲一段
+    if(g.aggro>0){
+      g.aggro-=dt;
+      if(dist<70&&dist>3){
+        const want=Math.atan2(-dx,-dz);
+        const diff=Math.atan2(Math.sin(want-g.yaw),Math.cos(want-g.yaw));
+        g.yaw+=clamp(diff,-1.6*dt,1.6*dt);
+        g.spd=lerp(g.spd,Math.sign(g.spd||1)*22,1-Math.exp(-2*dt));
+      }
+    }else if(dist<34&&g.stun<=0&&Math.random()<0.008)g.aggro=rand(2,4);
     g.s+=g.spd*dt;
     if(g.s>EXT)g.s=-EXT;if(g.s<-EXT)g.s=EXT;
-    if(g.axis===0){g.x=g.s;g.z=RC(g.idx)+g.lane;g.yaw=g.spd>0?-Math.PI/2:Math.PI/2;}
-    else{g.x=RC(g.idx)+g.lane;g.z=g.s;g.yaw=g.spd>0?0:Math.PI;}
+    // 基础位置仍由道路参数化（不会漂出城），ox/oz 是可回弹的冲撞偏移
+    const bx=g.axis===0?g.s:RC(g.idx)+g.lane, bz=g.axis===0?RC(g.idx)+g.lane:g.s;
+    g.ox=clamp(g.ox||0,-16,16);g.oz=clamp(g.oz||0,-16,16);
+    if(g.aggro>0&&dist<60){
+      const ux=dx/Math.max(dist,1),uz=dz/Math.max(dist,1);
+      g.ox+=ux*9*dt;g.oz+=uz*9*dt;
+      g.yaw=Math.atan2(-dx,-dz);
+    }
+    const pull=1-Math.exp(-1.8*dt);
+    g.ox-=g.ox*pull;g.oz-=g.oz*pull;
+    g.x=bx+g.ox;g.z=bz+g.oz;
+    const dist2=Math.hypot(car.pos.x-g.x,car.pos.z-g.z);
+    // 模拟车撞玩家：只在「反击冲刺」或「玩家高速撞上来」时成立。
+    // 否则静止贴脸就判定，玩家一下车先失能，根本打不到它。
+    const canRam=g.aggro>0||(mode==='drive'&&Math.abs(car.v)>9);
+    if(dist2<3.5&&canRam&&g.cool<=0&&downT<=0&&resetGrace<=0){
+      g.cool=2.2;downT=mode==='drive'?0.5:0.9;
+      if(mode==='drive')car.v*=0.55;
+      cash=Math.max(0,cash-8);
+      shake=0.32;beep(140,0.2);hitBurst(car.pos.x,car.pos.z,0xff6a8a);
+      toast('被 '+g.name+' 撞了一下',1.6);
+    }
     g.rx=g.x;g.rz=g.z;g.ry=g.yaw;
+  }
+  // 模拟车之间互相碰撞：互相减速并弹开，不再是穿模背景
+  const gs=netState.ghosts;
+  for(let i=0;i<gs.length;i++)for(let j=i+1;j<gs.length;j++){
+    const a=gs[i],b=gs[j];if(a.ko>0||b.ko>0)continue;
+    const dx=b.x-a.x,dz=b.z-a.z,d2=dx*dx+dz*dz;
+    if(d2<20&&d2>0.01){
+      const d=Math.sqrt(d2),push=(4.4-d)*0.5;
+      a.ox-=dx/d*push;a.oz-=dz/d*push;b.ox+=dx/d*push;b.oz+=dz/d*push;
+      a.x-=dx/d*push;a.z-=dz/d*push;b.x+=dx/d*push;b.z+=dz/d*push;
+      a.spd*=0.82;b.spd*=0.82;a.stun=Math.max(a.stun,0.35);b.stun=Math.max(b.stun,0.35);
+      if(a.cool<=0){a.cool=1.2;hitBurst((a.x+b.x)/2,(a.z+b.z)/2,0xffd45e);}
+    }
   }
 }
 function netActors(){const a=[];for(const o of netState.peers.values())a.push(o);
-  for(const g of netState.ghosts)a.push(g);return a;}
+  for(const g of netState.ghosts)if(g.ko<=0)a.push(g);return a;}   // 被击倒的模拟车真正退场
+/* 玩家开车撞真人 / 模拟车：双方都有后果，车上不再是"打不到人" */
+let netHitCool=0;
+function updateNetCollisions(dt){
+  if(netHitCool>0)netHitCool-=dt;
+  if(mode!=='drive'||resetGrace>0||netHitCool>0||Math.abs(car.v)<5)return;
+  for(const a of netActors()){
+    const dx=a.rx-car.pos.x,dz=a.rz-car.pos.z,d2=dx*dx+dz*dz;
+    if(d2>20||d2<0.01)continue;
+    const d=Math.sqrt(d2),kx=dx/d,kz=dz/d;
+    netHitCool=0.85;
+    car.pos.x-=kx*0.8;car.pos.z-=kz*0.8;car.v*=0.78;shake=0.3;beep(130,0.16);
+    if(a.ghost){
+      ghostHit(a,34,-kx*3.4,-kz*3.4,true);
+      cash+=10;floatText('+$10 撞车手',a.rx,a.rz);
+    }else{
+      cash+=15;floatText('+$15 撞车手',a.rx,a.rz);
+      sendAct(a.id,'ram');
+      addWanted(1,'撞倒车手','vehicular');
+    }
+    break;
+  }
+}
 const peerMat=new THREE.MeshStandardMaterial({color:0xffffff,metalness:0.55,roughness:0.30,envMapIntensity:1.3});
 function peerMesh(cap,mat){const m=new THREE.InstancedMesh(BOX,mat,cap);
   m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;m.count=0;scene.add(m);return m;}
@@ -2227,7 +2452,7 @@ function sigHandle(d){
     sigState.active=true;sigState.stuckSince=clockT;   // 重建会话不能停掉信令循环
     sigState.offerSeen=d.sdp;
     if(typeof d.room==='number'&&d.room!==netState.room){
-      netState.room=d.room;sigState.room=d.room;netConnect();   // 自动进房主房间，同图
+      netSwitchRoom(d.room,'已进入房主房间 R'+d.room);   // 自动进房主房间，同图
     }
     p2pJoin(d.sdp).then(a=>{
       if(a){sigState.answer=a.replace(/^#a=/,'');sigState.lastSend=-9;
@@ -2552,7 +2777,10 @@ function netStatus(){
   let s;
   if(netState.status==='connecting'&&!linked)s='连接联机节点…';
   else if(!netState.on&&!linked)s='联机关 · '+gh+' 模拟';
-  else if(on)s='R'+netState.room+' · '+(kn?kn+' · ':'')+real+' 真人 / '+gh+' 模拟'+ls;
+  else if(on){
+    const m=(!lobbyState.forced&&!linked&&netState.status==='online'&&netState.peers.size===0)?'匹配路人 · ':'';
+    s='R'+netState.room+' · '+(kn?kn+' · ':'')+m+real+' 真人 / '+gh+' 模拟'+ls;
+  }
   else s='离线 · '+gh+' 模拟 · 可点直连';
   if(el.dataset.s!==s){el.dataset.s=s;$('netTxt').textContent=s;}
   $('bNet').style.background=netState.status==='online'?'linear-gradient(145deg,rgba(99,255,160,.34),rgba(20,100,70,.2))':'';
@@ -2566,6 +2794,12 @@ function netTick(dt){
     if(clockT-netState.lastPub>period){netState.lastPub=clockT;netPublish();}
     if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1&&clockT-netState.lastPing>25){
       netState.lastPing=clockT;try{netState.ws.send(new Uint8Array([0xC0,0x00]));}catch(_){}}
+    // 用真实时间而非游戏时钟：低帧率/后台标签下大厅心跳不滞后
+    const now=Date.now();
+    if(now-lobbyState.lastPub>1800){lobbyState.lastPub=now;publishLobby();}
+    if(now-lobbyState.lastMatch>2000){lobbyState.lastMatch=now;
+      for(const [k,o] of lobbyState.peers)if(Date.now()-o.at>12000)lobbyState.peers.delete(k);
+      lobbyMatch();}
   }
   if(p2p.dc.length&&clockT-p2p.lastPub>0.075){
     p2p.lastPub=clockT;
@@ -2690,7 +2924,7 @@ function drawHUD(dt){
 /* ---------- 后处理：Bloom / ACES / 暗角 / 颗粒 ----------
    内联的 Three 只有 core，没有 EffectComposer，所以手写一条轻量链路：
    场景→RT(linear) → 亮度提取(1/2) → 可分离高斯×2 → 合成到屏幕并做色调映射。 */
-const POST={on:true,strength:0.88};
+const POST={on:true,level:1,strength:0.88};
 $('bQuality').style.background='linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))';
 const quadCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const quadScene=new THREE.Scene();
@@ -2714,19 +2948,31 @@ const matBlur=new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},uDir:{va
     gl_FragColor=vec4(s,1.0); }`,depthTest:false,depthWrite:false});
 const matComp=new THREE.ShaderMaterial({uniforms:{
   tScene:{value:null},tBloom:{value:null},uBloom:{value:1.05},uTime:{value:0},
-  uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30}},
+  uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30},
+  uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)}},
   vertexShader:VERT,fragmentShader:`varying vec2 vUv;
-  uniform sampler2D tScene,tBloom; uniform float uBloom,uTime,uVig,uGrain,uExposure;
+  uniform sampler2D tScene,tBloom; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
+  uniform vec2 uTexel;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
   vec3 lin2srgb(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c)); }
+  vec3 sharp(vec3 c,vec2 uv){   // 4-tap 反锐化掩模：旗舰分辨率下把霓虹边缘和车线提干净
+    vec3 b=texture2D(tScene,uv+vec2(uTexel.x,0.0)).rgb
+          +texture2D(tScene,uv-vec2(uTexel.x,0.0)).rgb
+          +texture2D(tScene,uv+vec2(0.0,uTexel.y)).rgb
+          +texture2D(tScene,uv-vec2(0.0,uTexel.y)).rgb;
+    return c+(c-b*0.25)*uSharp;
+  }
   void main(){
-    vec2 uv=vUv,d=uv-0.5; float ca=0.0012*dot(d,d);
+    vec2 uv=vUv,d=uv-0.5; float ca=uCA*dot(d,d);
     vec3 c;
     c.r=texture2D(tScene,uv+d*ca).r;
     c.g=texture2D(tScene,uv).g;
     c.b=texture2D(tScene,uv-d*ca).b;
+    if(uSharp>0.001)c=sharp(c,uv);
     c+=texture2D(tBloom,uv).rgb*uBloom;
     c=aces(c*uExposure);
+    float l=dot(c,vec3(0.2126,0.7152,0.0722));
+    c=mix(vec3(l),c,uSat);                 // 轻微提饱和，霓虹更通透
     c*=clamp(1.0-uVig*dot(d,d)*1.55,0.0,1.0);
     float g=fract(sin(dot(uv*vec2(1233.0,771.0)+uTime*0.37,vec2(12.9898,78.233)))*43758.5453);
     c+=(g-0.5)*uGrain;
@@ -2742,6 +2988,7 @@ function resizePost(){
   rtBright=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurA=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurB=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
+  matComp.uniforms.uTexel.value.set(1/w,1/h);
 }
 function blit(mat,target){
   quad.material=mat;renderer.setRenderTarget(target||null);renderer.render(quadScene,quadCam);
@@ -2764,6 +3011,13 @@ function renderFrame(){
   matBlur.uniforms.uDir.value.set(2.0/rtBright.width,0);blit(matBlur,rtBlurA);
   matBlur.uniforms.tDiffuse.value=rtBlurA.texture;
   matBlur.uniforms.uDir.value.set(0,2.0/rtBright.height);blit(matBlur,rtBlurB);
+  // 超级画质：第三级大范围扩散，霓虹在湿路面上拖出更长的电影感光晕
+  if(POST.level===2){
+    matBlur.uniforms.tDiffuse.value=rtBlurB.texture;
+    matBlur.uniforms.uDir.value.set(3.2/rtBright.width,0);blit(matBlur,rtBlurA);
+    matBlur.uniforms.tDiffuse.value=rtBlurA.texture;
+    matBlur.uniforms.uDir.value.set(0,3.2/rtBright.height);blit(matBlur,rtBlurB);
+  }
   matComp.uniforms.tScene.value=rtScene.texture;
   matComp.uniforms.tBloom.value=rtBlurB.texture;
   matComp.uniforms.uBloom.value=POST.strength;
@@ -2789,6 +3043,12 @@ function frame(now){
       headGlowMesh.rotation.y=car.yaw;
     }
   }
+  if(contactShadow&&contactShadow.visible){
+    const s=mode==='drive'?1:0.45;
+    contactShadow.position.set(car.pos.x,0.055,car.pos.z);
+    contactShadow.scale.set((mode==='drive'?2.3:0.65)*s,(mode==='drive'?4.6:0.65)*s,1);
+    contactShadow.rotation.z=car.yaw;
+  }
   if(started){
     if(atkCool>0)atkCool-=dt;
     if(pedHitCool>0)pedHitCool-=dt;
@@ -2797,10 +3057,11 @@ function frame(now){
     wheelReturn(dt);
     updateStreams();
     if(mode==='foot')updateFoot(dt); else updateCar(dt);
-    updateTraffic(dt);updateCops(dt);
-    // 没再碰撞就消解纠缠；持续反复贴住累计 0.75s 自动脱困（等价于替玩家按一次重置）
+    updateTraffic(dt);updateCops(dt);updateNetCollisions(dt);
+    // 没再碰撞就消解纠缠；卡住只提示，绝不自动脱离——是否脱困由玩家点「重置」决定
     if(clockT-crashFrame>0.15)crashT=Math.max(0,crashT-dt*0.6);
-    if(crashT>0.75){crashT=0;resetCar();toast('撞车卡住 · 已自动脱困',2);}
+    if(crashT>0.75&&clockT-crashHint>3){crashHint=clockT;toast('车卡住了 · 点「重置」脱困',2.2);}
+    if(crashT<0.15)crashHint=-9;
     updatePuffs(dt);updatePickups(dt);updateJob(dt);updateGuide(dt);
     updatePeds(dt);updateHitParts(dt);
     netTick(dt);audioTick();drawHUD(dt);
@@ -2810,7 +3071,16 @@ function frame(now){
     updateStreams(true);
   }
   renderFrame();
+  // 旗舰档保护：连续 1.5s 帧时间偏高就自动退回高画质，不让"超级"变成卡顿
+  if(POST.level===2&&started&&clockT>qCooldown){
+    ftAcc+=dt;ftN++;
+    if(ftAcc>1.5){
+      const avg=ftAcc/ftN;ftAcc=0;ftN=0;
+      if(avg>0.026){applyQuality(1,true);toast('为保持流畅已切回高画质 · 可再点画质重开超级',3);qCooldown=clockT+30;}
+    }
+  }else{ftAcc=0;ftN=0;}
 }
+let ftAcc=0,ftN=0;
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight,false);if(POST.on)resizePost();});
 document.addEventListener('visibilitychange',()=>{paused=document.hidden;lastT=performance.now();if(paused&&egain)egain.gain.value=0;});
@@ -2823,6 +3093,9 @@ $('startBtn').addEventListener('click',()=>{
   camera.position.set(car.pos.x+9,6,car.pos.z+10);
   updateStreams(true);
   netStatus();netConnect();handleInvite();
+  const tier=detectTier();
+  applyQuality(tier,true);
+  if(tier===2)toast('已识别旗舰设备 · 超级画质已开启',2.8);
 });
 window.NC_DEBUG=()=>({
   pos:[+car.pos.x.toFixed(1),+car.pos.z.toFixed(1)],v:+car.v.toFixed(1),yaw:+car.yaw.toFixed(3),
@@ -2918,6 +3191,7 @@ window.NC_DC_CLOSE=()=>{for(const d of p2p.dc)try{d.close();}catch(_){}return p2
 window.NC_BC_PEERS=()=>bcState.peers;
 window.NC_SIGHOST=()=>sigStartHost();
 window.NC_SIGGUEST=c=>sigStartGuest(c);
+window.NC_VIEW=v=>{if(v&&v!==view)toggleView();return view;};
 window.NC_MODEUI=()=>({wheel:$('wheel').style.display,joy:$('joystick').className,
   atk:$('bAttack').className,exit:$('bExit').textContent.trim()});
 window.NC_CAM=()=>({camYaw:+camYaw.toFixed(3),footYaw:+foot.yaw.toFixed(3),
@@ -2941,11 +3215,40 @@ window.NC_SIMCRASH=()=>{
   placeTraffic(o);return [o.p.x,o.p.z];
 };
 window.NC_RESET=()=>resetCar();
+window.NC_LOBBY=()=>({room:netState.room,forced:lobbyState.forced,
+  peers:[...lobbyState.peers.values()],occ:[...roomOccupancy()],
+  locked:Math.max(0,+(lobbyState.lockedUntil-Date.now()).toFixed(0)),mine:netState.peers.size+1});
+window.NC_SWITCH=r=>netSwitchRoom(r,'');
+window.NC_GHOSTS=()=>netState.ghosts.map(g=>({id:g.id,name:g.name,x:+g.x.toFixed(1),z:+g.z.toFixed(1),
+  hp:g.hp,stun:+g.stun.toFixed(2),ko:+g.ko.toFixed(2),aggro:+g.aggro.toFixed(2),
+  ox:+(g.ox||0).toFixed(1),oz:+(g.oz||0).toFixed(1)}));
+function ghostTo(g,x,z){
+  if(g.axis===0){g.s=x;g.lane=z-RC(g.idx);}else{g.s=z;g.lane=x-RC(g.idx);}
+  g.ox=0;g.oz=0;g.spd=0;g.x=x;g.z=z;g.rx=x;g.rz=z;
+}
+window.NC_GHOSTPLACE=(i,x,z)=>{const g=netState.ghosts[i];if(!g)return null;
+  ghostTo(g,x,z);g.hp=100;g.ko=0;g.stun=0;g.aggro=0;g.cool=0;g.hitCool=0;return [x,z];};
+window.NC_GHOSTMOVE=(i,x,z)=>{const g=netState.ghosts[i];if(!g)return null;
+  ghostTo(g,x,z);return [x,z];};
+window.NC_NETACT=(to,a)=>sendAct(to,a);
+window.NC_ACTORS=()=>netActors().map(a=>({ghost:!!a.ghost,id:a.id||null,x:+a.rx.toFixed(1),z:+a.rz.toFixed(1),m:a.m||'drive'}));
+window.NC_QUALITY=lv=>applyQuality(lv,true);
+window.NC_QUALITY_INFO=()=>({level:POST.level,on:POST.on,strength:POST.strength,
+  dpr:renderer.getPixelRatio(),rt:rtScene?[rtScene.width,rtScene.height]:null,
+  samples:rtScene?rtScene.samples:0,tier:detectTier(),
+  ultra:document.body.classList.contains('ultra'),
+  lowq:document.body.classList.contains('lowq'),
+  comp:{bloom:+matComp.uniforms.uBloom.value.toFixed(2),sharp:matComp.uniforms.uSharp.value,
+    ca:matComp.uniforms.uCA.value,sat:matComp.uniforms.uSat.value,
+    vig:matComp.uniforms.uVig.value,grain:matComp.uniforms.uGrain.value,
+    exposure:matComp.uniforms.uExposure.value},
+  fogF:scene.fog.far,shadow:!!(contactShadow&&contactShadow.visible)});
 window.NC_AUDIO=()=>({muted,engine:egain?+egain.gain.value.toFixed(5):null,
   hasStepBuf:!!stepBuf,steps:stepCount,osc:osc1?+osc1.frequency.value.toFixed(1):null});
 window.NC_PEDPOS=i=>peds[i]?[peds[i].x,peds[i].z,peds[i].alive]:null;
 window.NC_PALMPOS=i=>palms[i]?[palms[i].x,palms[i].z]:null;
 window.NC_ATTACKSTATE=()=>({cool:+atkCool.toFixed(2),cash,wanted,parts:hitParts.length,
+  downT:+downT.toFixed(2),netHitCool:+netHitCool.toFixed(2),
   target:(()=>{const t=attackTarget();return t?{type:t.type,x:+t.x.toFixed(1),z:+t.z.toFixed(1)}:null;})()});
 spawnPeds();applyModeUI();
 requestAnimationFrame(frame);
