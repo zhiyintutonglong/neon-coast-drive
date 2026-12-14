@@ -75,6 +75,7 @@ def main():
     url = HOST + '/' + TOPIC + '/json?poll=1&since=all'
     got = 0
     poll_ok, poll_lines = False, 0
+    seen_msgs, rejected = 0, {}
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
         with urllib.request.urlopen(req, timeout=25) as r:
@@ -88,16 +89,26 @@ def main():
             try:
                 ev = json.loads(line)
             except Exception:
+                rejected['bad_event'] = rejected.get('bad_event', 0) + 1
                 continue
             msg = ev.get('message')
             if not isinstance(msg, str) or len(msg) > 4096:
+                rejected['no_message'] = rejected.get('no_message', 0) + 1
                 continue
+            seen_msgs += 1
             try:
                 d = json.loads(msg)
             except Exception:
+                rejected['bad_json'] = rejected.get('bad_json', 0) + 1
                 continue
-            if valid(d) and add(store, d):
+            if not valid(d):
+                k = 'kind' if d.get('kind') != '计时赛' else 'invalid_fields'
+                rejected[k] = rejected.get(k, 0) + 1
+                continue
+            if add(store, d):
                 got += 1
+            else:
+                rejected['duplicate'] = rejected.get('duplicate', 0) + 1
     except Exception as e:
         print('ntfy fetch skipped:', e)
 
@@ -105,7 +116,8 @@ def main():
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries,
            'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
-                         'poll_lines': poll_lines, 'new_runs': got,
+                         'poll_lines': poll_lines, 'score_msgs': seen_msgs, 'new_runs': got,
+                         'rejected': rejected,
                          'at': now.strftime('%Y-%m-%d %H:%M:%S')}}
     text = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
     old = ''
