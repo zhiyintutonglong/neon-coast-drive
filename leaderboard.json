@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-14 21:34",
+  "updated": "2026-12-14 21:35",
   "count": 5,
   "entries": [
     {
@@ -43,7 +43,12 @@
     "topic": "neoncoast-v3-lb",
     "poll_ok": true,
     "poll_lines": 36,
+    "score_msgs": 36,
     "new_runs": 0,
-    "at": "2026-12-14 21:34:13"
+    "rejected": {
+      "kind": 5,
+      "duplicate": 31
+    },
+    "at": "2026-12-14 21:35:14"
   }
 }
