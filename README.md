@@ -1,4 +1,4 @@
-# NEON COAST 3.6
+# NEON COAST 3.7
 
 20x20 city, 6 tuned cars, 90-degree cornering, first-person cockpit, cinematic post-processing,
 on-foot joystick + melee attacks + street NPCs, and simplified multiplayer.
@@ -19,6 +19,12 @@ Open the Pages URL on your phone to play.
 
 ## Matchmaking
 Default room is a shared 20-minute public slice; a lobby topic broadcasts occupancy so lone players converge into the busiest room. Use `?room=N` for a private room. Street NPC count is 72.
+
+## Dynamic traffic density
+28 cars / 72 pedestrians normally; rush hours 07-09 and 17-19 raise to 40 / 100; while a job is active the road clears to 22 / 60 (job takes priority, rush-hour boost disabled). Tap the mission bar to see the current density.
+
+## Global leaderboard
+Fastest completed runs across all players (not room-scoped), sorted by completion time ascending, one best time per player. Scores propagate over MQTT lobby topic, ntfy, WebRTC DataChannel and BroadcastChannel, and are cached in localStorage. Tap the mission bar to open the TOP 10 panel.
 
 ## Combat
 Real players, simulated cars, police cars and street NPCs are all attackable/stealable entities. Simulated cars fight back after being hit.

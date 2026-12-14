@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 3.6 · 霓虹海岸：自由之城</title>
+<title>NEON COAST 3.7 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -88,6 +88,21 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 #hitFx{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
 .floatTxt{position:absolute;font-size:17px;font-weight:900;letter-spacing:.5px;color:#ffd45e;text-shadow:0 0 12px rgba(255,190,80,.9);transform:translate(-50%,-50%);animation:floatUp .95s ease-out forwards;white-space:nowrap}
 @keyframes floatUp{0%{opacity:1;transform:translate(-50%,-50%) scale(.8)}100%{opacity:0;transform:translate(-50%,-160%) scale(1.15)}}
+#mission{pointer-events:auto;cursor:pointer}
+#rankPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(88vw,400px);max-height:76dvh;overflow:auto;padding:16px 18px;border-radius:20px;display:none;z-index:22;touch-action:pan-y}
+#rankPanel.show{display:block}
+#rankHead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+#rankTitle{font-size:16px;font-weight:900;letter-spacing:1px;color:#ffd45e;text-shadow:0 0 12px rgba(255,190,80,.6)}
+#rankClose{pointer-events:auto;position:static;transform:none;width:auto;min-width:0;padding:6px 12px;border-radius:12px;font-size:11px;font-weight:800}
+#rankNote{font-size:10px;opacity:.7;line-height:1.6;margin-bottom:10px}
+.rankRow{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:10px;font-size:11px;margin-bottom:5px;background:rgba(126,240,255,.07);border:1px solid rgba(255,255,255,.08)}
+.rankRow.me{background:rgba(255,212,94,.16);border-color:rgba(255,212,94,.5)}
+.rankNo{width:22px;font-weight:900;color:#7ef0ff;text-align:center}
+.rankRow:nth-child(1) .rankNo,.rankRow.me .rankNo{color:#ffd45e}
+.rankName{flex:1;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rankKind{font-size:9px;opacity:.6}
+.rankT{font-weight:900;color:#ffd45e;font-variant-numeric:tabular-nums}
+#rankEmpty{font-size:11px;opacity:.6;text-align:center;padding:18px 0}
 #p2pPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,420px);padding:18px;border-radius:20px;display:none;z-index:20}
 #p2pPanel.show{display:block}
 #p2pTitle{font-size:16px;font-weight:800;color:#7ef0ff;letter-spacing:.5px}
@@ -244,6 +259,12 @@ body.ultra #stars b.on{text-shadow:0 0 8px rgba(255,215,110,1),0 0 20px rgba(255
       <div id="bP2PRead" class="btn mini"><span>◱</span>读剪贴板</div>
       <div id="bP2PClose" class="btn mini"><span>✕</span>关闭</div>
     </div>
+  </div>
+  <div id="rankPanel" class="glass">
+    <div id="rankHead"><div id="rankTitle">跑单速度榜 · TOP 10</div><div id="rankClose" class="btn">✕ 关闭</div></div>
+    <div id="rankNote">全服玩家最快完赛/送达记录 · 耗时越短越靠前 · 每人只取最佳一单</div>
+    <div id="rankList"></div>
+    <div id="rankEmpty">还没有成绩 · 跑一单计时赛或网约车就能上榜</div>
   </div>
   <div id="peerTags"></div>
   <div id="cockpit"><div id="dash"></div><div id="dashCluster"><div class="gauge"><span id="gSpeedVal">0</span><small>KM/H</small></div><div id="gear">D</div><div class="gauge"><span id="gRpmVal">0</span><small>RPM×100</small></div></div><div id="pillarL"></div><div id="pillarR"></div><div id="visor"></div><div id="reticle"></div></div>
@@ -801,16 +822,16 @@ function toggleView(){
 
 /* ---------- 交通 AI（实例化渲染） ---------- */
 const TC=[0xf0e0c0,0x9fb8e8,0xe8a0a0,0x9fd8b0,0xf2c46e,0xb9a8d8,0xd8d8e0,0x88c8d0];
-const traffic=[];
-const tBody=new THREE.InstancedMesh(BOX,MAT.carBody,32);
-const tTop=new THREE.InstancedMesh(BOX,MAT.carTop,32);
-const tTail=new THREE.InstancedMesh(BOX,MAT.carTail,32);
-[tBody,tTop,tTail].forEach(m=>{m.count=28;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;scene.add(m);});
-tBody.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(32*3),3);
-for(let i=0;i<28;i++){
+const traffic=[],TRAFFIC_BASE=28,TRAFFIC_CAP=40;
+const tBody=new THREE.InstancedMesh(BOX,MAT.carBody,TRAFFIC_CAP);
+const tTop=new THREE.InstancedMesh(BOX,MAT.carTop,TRAFFIC_CAP);
+const tTail=new THREE.InstancedMesh(BOX,MAT.carTail,TRAFFIC_CAP);
+[tBody,tTop,tTail].forEach(m=>{m.count=TRAFFIC_CAP;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.frustumCulled=false;scene.add(m);});
+tBody.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(TRAFFIC_CAP*3),3);
+for(let i=0;i<TRAFFIC_CAP;i++){
   const axis=i%2,idx=2+((i*3)%16),lane=(i%4<2)?4.2:-4.2;
   const s=rand(-EXT,EXT),p=new THREE.Vector3();
-  const o={axis,idx,lane,s,spd:rand(9,17)*(i%2?1:-1),yaw:0,p,color:TC[i%TC.length],alive:1,turnCool:0};
+  const o={axis,idx,lane,s,spd:rand(9,17)*(i%2?1:-1),yaw:0,p,color:TC[i%TC.length],alive:1,turnCool:0,hidden:i>=TRAFFIC_BASE};
   placeTraffic(o); traffic.push(o);
   tBody.setColorAt(i,new THREE.Color(o.color));
 }
@@ -822,7 +843,8 @@ function placeTraffic(o){
 function updateTraffic(dt){
   for(let i=0;i<traffic.length;i++){
     const o=traffic[i];
-    if(o.dead){
+    if(o.dead||o.hidden){   // hidden = 动态车流密度裁掉的车：不参与 AI/碰撞，也不出现在小地图
+      o.p.set(EXT+9000,0,EXT+9000);
       put(tBody,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
       put(tTop,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
       put(tTail,i,EXT+9000,0,EXT+9000,0.001,0.001,0.001);
@@ -1046,6 +1068,8 @@ function startJob(type){
     job={type:'escape',time:90};wanted=3;escapeT=0;bust=0;spawnCops();
     toast('逃亡任务 · 90 秒内甩掉 3 星',2.8);
   }else{job={type:'free'};toast('自由巡航 · 随便开',1.8);}
+  job.startedAt=clockT;
+  applyDensity();   // 接单立刻清路 / 弃单立刻恢复高峰人流
   beep(660,0.09);
 }
 function finishEscape(ok){
@@ -1062,6 +1086,7 @@ function updateJob(dt){
       if(job.idx>=RACE.length){
         const t=job.elapsed.toFixed(1);let rec='';
         if(!best||parseFloat(t)<best){best=parseFloat(t);try{localStorage.setItem('nc_best2',String(best));}catch(e){}rec=' · 新纪录!';}
+        submitScore(parseFloat(t),'计时赛');
         toast('完赛 '+t+'s'+rec,3.2);job={type:'finish',time:3};gate.visible=false;beep(1040,0.3);
       }else{toast('CHECKPOINT +9s',1.1);placeGate(job.idx);}
     }
@@ -1075,7 +1100,9 @@ function updateJob(dt){
         marker.position.copy(job.dest);setMarkerColor(0x63ffa0);
         toast('乘客上车 · 送达绿色光圈',2.4);beep(760,0.16);
       }else{
-        const fee=Math.round(100+job.time*4);cash+=fee;beep(980,0.24);
+        const fee=Math.round(100+job.time*4),elapsed=clockT-(job.startedAt||clockT);
+        cash+=fee;beep(980,0.24);
+        submitScore(elapsed,'网约车');
         startJob('taxi');toast('送达! +$'+fee,2.4);
       }
     }
@@ -1240,6 +1267,7 @@ const C_BOT_WARM=new THREE.Color(0xffc98a),C_SUN_DAY=new THREE.Color(0xffd08a),C
 const C_LIGHT_DAY=new THREE.Color(0xffcf9a),C_LIGHT_NIGHT=new THREE.Color(0x93b4ff),C_HEMI_NIGHT=new THREE.Color(0x7f9de0);
 function updateDayNight(dt){
   timeOfDay=(timeOfDay+dt*timeSpeed*0.02)%24;
+  applyDensity();   // 时间跨入/跨出早晚高峰立刻切换车流，不依赖 HUD 节流
   const t=timeOfDay;
   const day=clamp(Math.sin((t-6)/12*Math.PI),0,1);
   const dusk=clamp(1-Math.abs(t-18)/2.6,0,1)+clamp(1-Math.abs(t-6)/2.6,0,1);
@@ -1279,7 +1307,7 @@ function updateDayNight(dt){
 }
 
 /* ---------- 街头 NPC / 可攻击元素 / 徒手攻击 ---------- */
-const PED_CAP=72;   // 街头人气：两个 InstancedMesh 承载，draw call 不变
+const PED_BASE=72,PED_CAP=100;   // 基准人气 72，高峰可扩到 100；仍是两个 InstancedMesh
 const pedBody=peerMeshLike(PED_CAP,new THREE.MeshStandardMaterial({color:0xffffff,metalness:0.05,roughness:0.85}));
 const pedHead=peerMeshLike(PED_CAP,new THREE.MeshLambertMaterial({color:0xf0c49a,emissive:0x38261a}));
 pedBody.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(PED_CAP*3),3);
@@ -1295,7 +1323,7 @@ function spawnPeds(){
     const axis=i%2,idx=1+Math.floor(rand(0,GRID-2)),lane=rand(-6.2,6.2);
     peds.push({axis,idx,lane,s:rand(-EXT+6,EXT-6),spd:rand(2.2,4.6)*(Math.random()<0.5?1:-1),
       x:0,z:0,yaw:0,alive:true,resp:0,color:PED_COL[i%PED_COL.length],
-      turnCool:0,bob:rand(0,6)});
+      turnCool:0,bob:rand(0,6),hidden:i>=PED_BASE});
   }
   updatePeds(0,true);
 }
@@ -1303,6 +1331,7 @@ function updatePeds(dt,init){
   let n=0;
   for(let k=0;k<peds.length;k++){
     const p=peds[k];
+    if(p.hidden){p.x=EXT+9000;p.z=EXT+9000;continue;}   // 动态密度裁掉：不渲染、不可攻击、不上小地图
     if(!p.alive){
       p.resp-=dt;
       if(p.resp<=0){
@@ -1338,6 +1367,32 @@ function updatePeds(dt,init){
   pedBody.count=pedHead.count=n;
   pedBody.instanceMatrix.needsUpdate=true;pedHead.instanceMatrix.needsUpdate=true;
   if(pedBody.instanceColor)pedBody.instanceColor.needsUpdate=true;
+}
+/* ---------- 动态人流车流：接单清路，早晚高峰更热闹（接单期间不生效） ---------- */
+function densityTargets(){
+  const onJob=job.type!=='free'&&job.type!=='finish';
+  if(onJob)return {cars:22,peds:60};          // 接单后略微减少，让跑单更顺
+  const t=timeOfDay,rush=(t>=7&&t<9)||(t>=17&&t<19);
+  return rush?{cars:TRAFFIC_CAP,peds:PED_CAP} // 早晚高峰加量
+             :{cars:TRAFFIC_BASE,peds:PED_BASE};
+}
+let densityCars=-1,densityPeds=-1;
+function applyDensity(){
+  const d=densityTargets();
+  if(d.cars!==densityCars){
+    densityCars=d.cars;
+    traffic.forEach((o,i)=>{o.hidden=i>=d.cars;});
+  }
+  if(d.peds!==densityPeds){
+    densityPeds=d.peds;
+    peds.forEach((p,i)=>{p.hidden=i>=d.peds;
+      if(p.hidden){p.x=EXT+9000;p.z=EXT+9000;}});
+  }
+}
+function densityLabel(){
+  const d=densityTargets();
+  return (job.type!=='free'&&job.type!=='finish')?'清路模式'
+    :(((timeOfDay>=7&&timeOfDay<9)||(timeOfDay>=17&&timeOfDay<19))?'高峰时段':'常规时段');
 }
 /* 命中特效：一小簇碎片 + 浮动金额文字 */
 const hitParts=[];
@@ -1380,13 +1435,13 @@ function attackTarget(){
     if((dx*fx+dz*fz)/d<0.32)return;   // 约 140° 扇形
     if(d<bd){bd=d;best={x,z,type,obj};}
   };
-  for(const p of peds)if(p.alive)test(p.x,p.z,'ped',p,3.8);
+  for(const p of peds)if(p.alive&&!p.hidden)test(p.x,p.z,'ped',p,3.8);
   for(const p of palms)test(p.x,p.z,'palm',p,3.4);
   // 联机「实体」：真人玩家与模拟车都变成可打的对象
   for(const a of netActors())test(a.rx,a.rz,a.ghost?'actor':'player',a,3.8);
   // 警车也成为可攻击实体
   for(const o of cops)if(o.active)test(o.p.x,o.p.z,'cop',o,3.8);
-  for(const o of traffic)if(!o.dead)test(o.p.x,o.p.z,'car',o,3.6);
+  for(const o of traffic)if(!o.dead&&!o.hidden)test(o.p.x,o.p.z,'car',o,3.6);
   return best;
 }
 function doAttack(){
@@ -1656,7 +1711,7 @@ function resetCar(){
   setWheelAngle(0);
   // 落点净空：把传送点 10m 内的交通车/警车挪开，避免「刚重置又撞上同一辆」
   const clearAround=(x,z)=>{
-    for(const o of traffic)if(!o.dead){
+    for(const o of traffic)if(!o.dead&&!o.hidden){
       const d=Math.hypot(o.p.x-x,o.p.z-z);
       if(d<10){o.s+=(o.spd>=0?1:-1)*18;placeTraffic(o);}
     }
@@ -1860,7 +1915,7 @@ function updateFoot(dt){
   // 可上车检测
   let bd=49,idx=-1;
   for(let i=0;i<traffic.length;i++){
-    const o=traffic[i];if(o.dead)continue;
+    const o=traffic[i];if(o.dead||o.hidden)continue;
     const d=o.p.distanceToSquared(foot.pos);if(d<bd){bd=d;idx=i;}
   }
   nearCar=bd<49?idx:-1;
@@ -1923,7 +1978,9 @@ try{
     bcState.ch=new BroadcastChannel('neoncoast-v3');
     bcState.ch.onmessage=e=>{
       const d=e.data;
-      if(d&&d.k==='act')netAct(d);
+      if(d&&d.k==='score')lbHandle(d);
+      else if(d&&d.k==='lbhello')lbReply(d.id);
+      else if(d&&d.k==='act')netAct(d);
       else if(d&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer({...d,via:'bc'});
       // BroadcastChannel 同源，消息体积由本地页面控制，仍做对象校验
     };
@@ -2012,7 +2069,9 @@ function connectNtfy(c){
     try{const m=JSON.parse(e.data);
       if(m.event!=='message'||!m.message||m.message.length>8192)return;
       const d=JSON.parse(m.message);
-      if(d&&d.k==='lobby')lobbyHandle(d);
+      if(d&&d.k==='score')lbHandle(d);
+      else if(d&&d.k==='lbhello')lbReply(d.id);
+      else if(d&&d.k==='lobby')lobbyHandle(d);
       else if(d&&d.k==='act'&&d.r===netState.room)netAct(d);
       else if(d&&d.r===netState.room&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
     }catch(_){}
@@ -2040,6 +2099,9 @@ function sigSubscribe(){
 function netOnline(label){
   if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
   netState.status='online';sigSubscribe();netPublish();publishLobby();netStatus();
+  // 榜单：新人上线喊一声，在线玩家回播各自最佳；自己也播一次个人最佳
+  lbSend({k:'lbhello',id:netState.id,r:netState.room,at:Date.now()});
+  lbPublishBest();
   const cc=netState.chain[netState.ci];
   if(cc){LAST_OK=cc.url||cc.label;try{localStorage.setItem('nc_relay_ok',LAST_OK);}catch(_){}}
   toast('已联机 · '+label+' · 房间 R'+netState.room,2.2);beep(880,0.1);
@@ -2100,7 +2162,10 @@ function netPacket(h,body){
       return;
     }
     if(topic.indexOf(LOBBY_TOPIC+'/')===0){
-      try{lobbyHandle(JSON.parse(mqDec.decode(body.subarray(2+tl))));}catch(_){}
+      try{const d=JSON.parse(mqDec.decode(body.subarray(2+tl)));
+        if(d&&d.k==='score')lbHandle(d);
+        else if(d&&d.k==='lbhello')lbReply(d.id);
+        else lobbyHandle(d);}catch(_){}
       return;
     }
     if(topic.indexOf(netRoomTopic()+'/')!==0)return;
@@ -2129,7 +2194,9 @@ function lobbyHandle(d){
   const r=+d.r;if(!(r>=1&&r<=ROOM_N))return;
   const n=clamp(+d.n||1,1,20);
   if(typeof d.at!=='number'||Math.abs(Date.now()-d.at)>15000)return;
+  const isNew=!lobbyState.peers.has(d.id);
   lobbyState.peers.set(d.id,{r,n,at:Date.now()});
+  if(isNew)lbReply(d.id);   // 有人进大厅：把我的最佳成绩告诉他
 }
 function roomOccupancy(){
   const m=new Map();
@@ -2258,6 +2325,94 @@ function netPublish(){
     try{d.send(JSON.stringify({...netPacketNow(),via:'p2p'}));}catch(_){}
   }
 }
+/* ---------- 全服跑单速度榜：借现有中继/直连/本地通道广播个人最佳，耗时越短越靠前 ----------
+   每人只保留自己最快一单，收到的所有玩家成绩按 t 升序取前十；localStorage 持久化。 */
+const LB_KEY='nc_lb_v1',LB_MAX=60;
+const lbState={map:new Map(),lastPub:0,lastReply:new Map(),dirty:false};
+function lbPersist(){
+  try{localStorage.setItem(LB_KEY,JSON.stringify(lbTop(50)));}catch(_){}
+}
+function lbLoad(){
+  try{
+    const a=JSON.parse(localStorage.getItem(LB_KEY)||'[]');
+    if(Array.isArray(a))for(const d of a)lbHandle(d,true);
+  }catch(_){}
+}
+function lbHandle(d,silent){
+  if(!d||d.k!=='score'||!d.id||d.id.length>32||d.id===netState.id&&!silent)return false;
+  const t=+d.t;
+  if(!isFinite(t)||t<0.5||t>900)return false;
+  if(typeof d.n!=='string'||d.n.length>20)return false;
+  if(typeof d.at==='number'&&(d.at>Date.now()+60000||Date.now()-d.at>30*86400000))return false;
+  const kind=(d.kind==='计时赛'||d.kind==='网约车')?d.kind:'跑单';
+  const old=lbState.map.get(d.id);
+  if(old&&old.t<=t)return false;
+  lbState.map.set(d.id,{id:d.id,n:d.n,t:+t.toFixed(1),kind,at:d.at||Date.now()});
+  if(lbState.map.size>LB_MAX){
+    const arr=lbTop(lbState.map.size);
+    lbState.map.clear();for(const o of arr.slice(0,LB_MAX))lbState.map.set(o.id,o);
+  }
+  lbState.dirty=true;
+  if(!silent){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}
+  return true;
+}
+function lbTop(n){return [...lbState.map.values()].sort((a,b)=>a.t-b.t).slice(0,n||10);}
+function lbBest(){const o=lbState.map.get(netState.id);return o||null;}
+function lbSend(rec){
+  const s=JSON.stringify(rec),c=netState.chain[netState.ci];
+  if(netState.status==='online'&&c){
+    if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
+      try{netState.ws.send(mqPub(LOBBY_TOPIC+'/lb',s));}catch(_){}
+    }else if(c.k==='ntfy'){
+      fetch(NTFY_BASE+'/'+LOBBY_NTFY,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
+    }
+  }
+  for(const d of p2p.dc)if(d.readyState==='open'){try{d.send(s);}catch(_){}}
+  if(bcState.ch){try{bcState.ch.postMessage(JSON.parse(s));}catch(_){}}
+}
+function lbPublishBest(){
+  const o=lbBest();if(!o)return;
+  lbState.lastPub=Date.now();
+  lbSend({k:'score',...o,at:Date.now(),r:netState.room});
+}
+function lbReply(to){
+  const now=Date.now(),last=lbState.lastReply.get(to)||0;
+  if(now-last<5000)return;
+  lbState.lastReply.set(to,now);
+  // 回播我掌握的前十（不只是自己一单），新玩家一进房就能拿到全服聚合榜
+  for(const o of lbTop(10))lbSend({k:'score',...o,at:Date.now(),r:netState.room});
+  lbPublishBest();
+}
+function submitScore(t,kind){
+  t=+t.toFixed(1);
+  if(!isFinite(t)||t<0.5||t>900)return;
+  const old=lbState.map.get(netState.id);
+  const isBest=!old||t<old.t;
+  lbHandle({k:'score',id:netState.id,n:netState.name,t,kind,at:Date.now()},true);
+  lbPersist();lbPublishBest();
+  const rank=lbTop(50).findIndex(o=>o.id===netState.id)+1;
+  toast(isBest?'新纪录 '+t+'s · 全服第 '+rank+' 名':'完赛 '+t+'s · 全服第 '+rank+' 名',3);
+  if($('rankPanel').classList.contains('show'))renderRank();
+}
+function renderRank(){
+  const list=lbTop(10),box=$('rankList');
+  $('rankNote').textContent='全服玩家最快完赛/送达记录 · 耗时越短越靠前 · 每人只取最佳一单。当前 '+
+    densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
+  $('rankEmpty').style.display=list.length?'none':'block';
+  box.innerHTML='';
+  list.forEach((o,i)=>{
+    const d=document.createElement('div');
+    d.className='rankRow'+(o.id===netState.id?' me':'');
+    d.innerHTML='<span class="rankNo">'+(i+1)+'</span><span class="rankName"></span>'+
+      '<span class="rankKind"></span><span class="rankT"></span>';
+    d.querySelector('.rankName').textContent=o.n;
+    d.querySelector('.rankKind').textContent=o.kind;
+    d.querySelector('.rankT').textContent=o.t.toFixed(1)+'s';
+    box.appendChild(d);
+  });
+}
+hold($('rankClose'),()=>$('rankPanel').classList.remove('show'));
+hold($('mission'),()=>{renderRank();$('rankPanel').classList.add('show');});
 function spawnGhosts(){
   netState.ghosts=[];
   const names=['模拟·橙湾','模拟·薄荷','模拟·紫电','模拟·青柠'];
@@ -2556,7 +2711,9 @@ function bindDC(dc){
     let d;try{d=JSON.parse(e.data);}catch(_){return;}
     if(d.k==='ping'){dcSend({k:'pong',t:d.t});return;}
     if(d.k==='pong'&&d.t){p2p.rtt=Date.now()-d.t;return;}
-    if(d&&d.k==='act')netAct(d);
+    if(d&&d.k==='score')lbHandle(d);
+    else if(d&&d.k==='lbhello')lbReply(d.id);
+    else if(d&&d.k==='act')netAct(d);
     else if(d&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
   };
   dc.onclose=()=>{
@@ -2797,6 +2954,7 @@ function netTick(dt){
     // 用真实时间而非游戏时钟：低帧率/后台标签下大厅心跳不滞后
     const now=Date.now();
     if(now-lobbyState.lastPub>1800){lobbyState.lastPub=now;publishLobby();}
+    if(now-lbState.lastPub>12000)lbPublishBest();   // 每 12s 广播个人最佳，后进房也能收全
     if(now-lobbyState.lastMatch>2000){lobbyState.lastMatch=now;
       for(const [k,o] of lobbyState.peers)if(Date.now()-o.at>12000)lobbyState.peers.delete(k);
       lobbyMatch();}
@@ -2854,7 +3012,7 @@ function drawMap(){
   c.clearRect(0,0,S,S);c.drawImage(mapBase,0,0);
   // 交通车
   c.fillStyle='rgba(220,225,240,.5)';
-  for(const o of traffic)c.fillRect(ox+o.p.x*sc-1.2,oy+o.p.z*sc-1.2,2.4,2.4);
+  for(const o of traffic)if(!o.dead&&!o.hidden)c.fillRect(ox+o.p.x*sc-1.2,oy+o.p.z*sc-1.2,2.4,2.4);
   // 警车
   const f=Math.sin(clockT*10)>0;
   if(wanted>0)for(let i=0;i<cops.length;i++){
@@ -2864,7 +3022,7 @@ function drawMap(){
   }
   // 街头 NPC（红点）
   c.fillStyle='rgba(255,120,150,.85)';
-  for(const p of peds)if(p.alive){c.beginPath();c.arc(ox+p.x*sc,oy+p.z*sc,2.2,0,7);c.fill();}
+  for(const p of peds)if(p.alive&&!p.hidden){c.beginPath();c.arc(ox+p.x*sc,oy+p.z*sc,2.2,0,7);c.fill();}
   // 同地图的其他玩家 / 模拟车
   for(const a of netActors()){
     c.fillStyle=a.ghost?'rgba(255,212,94,.75)':'#7ef0ff';
@@ -2893,6 +3051,7 @@ function drawMap(){
 }
 function drawHUD(dt){
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show');}
+  applyDensity();   // 时间跨入/跨出早晚高峰时自动切换车流密度
   drawMap();   // 自带 20FPS 节流
   if(clockT-lastHudT<0.08)return;   // 文本节点 12Hz 更新，避免每帧触发布局
   lastHudT=clockT;
@@ -3164,8 +3323,9 @@ window.NC_BOXCHECK=()=>{
   }
   return out;
 };
-window.NC_TIME=t=>{timeOfDay=t;};
+window.NC_TIME=t=>{timeOfDay=t;applyDensity();};
 window.NC_JOB=t=>startJob(t);
+window.NC_CANCEL=()=>{startJob('free');};
 window.NC_CLEAR=()=>{wanted=0;bust=0;escapeT=0;despawnCops();};
 window.NC_STREAMS=()=>streams.map((s,k)=>({k,n:s.n,cap:s.cap,use:+(s.n/s.cap).toFixed(2)}));
 window.NC_BUCKETS=()=>({total:buckets.reduce((a,b)=>a+b.length,0),max:Math.max(...buckets.map(b=>b.length)),
@@ -3209,7 +3369,7 @@ window.NC_CRASH=()=>({crashT:+crashT.toFixed(2),hitCool:+car.hitCool.toFixed(2),
   stuck:+car.stuck.toFixed(2),grace:+resetGrace.toFixed(2),v:+car.v.toFixed(2),
   pos:[+car.pos.x.toFixed(1),+car.pos.z.toFixed(1)]});
 window.NC_SIMCRASH=()=>{
-  const o=traffic.find(q=>!q.dead);if(!o)return null;
+  const o=traffic.find(q=>!q.dead&&!q.hidden);if(!o)return null;
   o.axis=0;o.idx=clamp(Math.round((car.pos.z+HALF)/CELL),1,GRID-1);
   o.lane=car.pos.z-RC(o.idx);o.s=car.pos.x+1.8;o.spd=0;o.turnCool=999;
   placeTraffic(o);return [o.p.x,o.p.z];
@@ -3250,7 +3410,14 @@ window.NC_PALMPOS=i=>palms[i]?[palms[i].x,palms[i].z]:null;
 window.NC_ATTACKSTATE=()=>({cool:+atkCool.toFixed(2),cash,wanted,parts:hitParts.length,
   downT:+downT.toFixed(2),netHitCool:+netHitCool.toFixed(2),
   target:(()=>{const t=attackTarget();return t?{type:t.type,x:+t.x.toFixed(1),z:+t.z.toFixed(1)}:null;})()});
-spawnPeds();applyModeUI();
+spawnPeds();applyModeUI();lbLoad();applyDensity();
+window.NC_DENSITY=()=>({cars:traffic.filter(o=>!o.hidden).length,
+  peds:peds.filter(p=>!p.hidden).length,target:densityTargets(),label:densityLabel(),
+  t:+timeOfDay.toFixed(2),job:job.type});
+window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
+  panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
+window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
+window.NC_LBPUSH=o=>lbHandle(o,false);
 requestAnimationFrame(frame);
 }
 

@@ -93,7 +93,9 @@ def mqtt_payload(raw):
 def broadcast(sender, raw, topic):
     import re
     rm = re.search(r'r(\d+)', topic)
-    nt = 'neoncoast-v3-sig' if ('/sig/' in topic) else ('neoncoast-v3-r' + rm.group(1) if rm else None)
+    if '/sig/' in topic: nt = 'neoncoast-v3-sig'
+    elif '/lobby/' in topic: nt = 'neoncoast-v3-lobby'   # 全服榜单/大厅：跨协议也要送到
+    else: nt = ('neoncoast-v3-r' + rm.group(1) if rm else None)
     payload = mqtt_payload(raw)
     with lock: peers = [(x, v) for x, v in clients.items() if x is not sender]
     for x, v in peers:
