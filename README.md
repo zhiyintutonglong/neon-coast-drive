@@ -1,4 +1,4 @@
-# NEON COAST 3.7
+# NEON COAST 3.7.2
 
 20x20 city, 6 tuned cars, 90-degree cornering, first-person cockpit, cinematic post-processing,
 on-foot joystick + melee attacks + street NPCs, and simplified multiplayer.
