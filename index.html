@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 3.9 · 霓虹海岸：自由之城</title>
+<title>NEON COAST 4.0 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -624,6 +624,15 @@ function leafGeo(){
 const buckets=Array.from({length:GRID*GRID},()=>[]);
 const buildings=Array.from({length:GRID*GRID},()=>[]);
 const palms=[],peds=[];   // 可攻击元素：棕榈树与街头 NPC
+const palmBuckets=Array.from({length:GRID*GRID},()=>[]);
+function palmsNear(x,z){
+  const i=clamp(Math.floor((x+HALF)/CELL),0,GRID-1),j=clamp(Math.floor((z+HALF)/CELL),0,GRID-1),out=[];
+  for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++){
+    if(a<0||b<0||a>=GRID||b>=GRID)continue;
+    out.push(...palmBuckets[a*GRID+b]);
+  }
+  return out;
+}
 function add(s,bi,bj,d){ buckets[bi*GRID+bj].push({s,d}); }
 
 /* ---------- 世界生成 ---------- */
@@ -650,9 +659,11 @@ function add(s,bi,bj,d){ buckets[bi*GRID+bj].push({s,d}); }
     // 街区角落棕榈
     if((i+j)%2===0){
       const px=bx-27,pz=bz-27;
-      add(S_TRUNK,i,j,{x:px,y:3.25,z:pz,sx:1,sy:1,sz:1});
-      add(S_LEAF,i,j,{x:px,y:6.6,z:pz,sx:0.8,sy:0.8,sz:0.8,ry:(i*3+j)*1.7});
-      palms.push({x:px,z:pz});
+      const palm={x:px,z:pz,alive:true};
+      const td={x:px,y:3.25,z:pz,sx:1,sy:1,sz:1,palm};
+      const ld={x:px,y:6.6,z:pz,sx:0.8,sy:0.8,sz:0.8,ry:(i*3+j)*1.7,palm};
+      add(S_TRUNK,i,j,td);add(S_LEAF,i,j,ld);
+      palms.push(palm);palmBuckets[i*GRID+j].push(palm);
     }
   }
   // 路灯（每条道路每 46 单位一根）
@@ -688,7 +699,9 @@ function updateStreams(force){
   for(let a=ci-CELLR;a<=ci+CELLR;a++)for(let b=cj-CELLR;b<=cj+CELLR;b++){
     if(a<0||b<0||a>=GRID||b>=GRID)continue;
     for(const it of buckets[a*GRID+b]){
-      const d=it.d,dx=d.x-px,dz=d.z-pz;
+      const d=it.d;
+      if(d.palm&&!d.palm.alive)continue;   // 撞断的树干/树叶不再写入实例
+      const dx=d.x-px,dz=d.z-pz;
       if(dx*dx+dz*dz>VIEW2)continue;
       const s=streams[it.s]; if(s.n>=s.cap)continue;
       put(s.mesh,s.n,d.x,d.y,d.z,d.sx,d.sy,d.sz,d.ry);
@@ -720,6 +733,8 @@ const CARS=[
   steerResp:15,grip:1.28,driftMul:1.40,scale:0.96,type:0,desc:'抓地强 · 高速稳'}
 ];
 const car={pos:new THREE.Vector3(RC(GRID),0,0),yaw:0,v:0,steer:0,slip:0,stuck:0,hitCool:0};
+const PALM_FAST_F=0.55;   // 撞树快慢分界：当前车型极速的 55%
+let palmCool=0,palmBlock=0;
 let carType=0, mode='drive', view='chase';
 const foot={pos:new THREE.Vector3(),yaw:0,v:0,bob:0};
 let person=null,nearCar=-1,nearSteal=null;
@@ -1490,7 +1505,7 @@ function attackTarget(){
     if(d<bd){bd=d;best={x,z,type,obj};}
   };
   for(const p of peds)if(p.alive&&!p.hidden)test(p.x,p.z,'ped',p,3.8);
-  for(const p of palms)test(p.x,p.z,'palm',p,3.4);
+  for(const p of palms)if(p.alive)test(p.x,p.z,'palm',p,3.4);
   // 联机「实体」：真人玩家与模拟车都变成可打的对象
   for(const a of netActors())test(a.rx,a.rz,a.ghost?'actor':'player',a,3.8);
   // 警车也成为可攻击实体
@@ -1862,6 +1877,31 @@ function updateCar(dt){
       if(car.hitCool<=0){shake=0.32;beep(120,0.16);car.hitCool=0.4;}
     }
   }
+  /* 棕榈树碰撞：快车撞断树、小幅减速；慢车被挡停、树保持不倒。
+     用街区网格只查附近的树，不随全图 200 棵线性增长。 */
+  palmCool=Math.max(0,palmCool-dt);palmBlock=Math.max(0,palmBlock-dt);
+  const TR=0.55,rr=R+TR;
+  for(const p of palmsNear(car.pos.x,car.pos.z)){
+    if(!p.alive)continue;
+    let dx=car.pos.x-p.x,dz=car.pos.z-p.z,d2=dx*dx+dz*dz;
+    if(d2>=rr*rr)continue;
+    let d=Math.sqrt(d2);
+    if(d<0.001){dx=-fx;dz=-fz;d=1;}
+    if(Math.abs(car.v)>=C.vmax*PALM_FAST_F){
+      // 快速车：树消失，车只掉一点速（不弹停、不推离）
+      p.alive=false;car.v*=0.85;
+      updateStreams(true);hitBurst(p.x,p.z,0x63ffa0);floatText('撞断棕榈',p.x,p.z);
+      shake=Math.max(shake,0.18);beep(190,0.13);
+      if(car.hitCool<=0)car.hitCool=0.35;
+      if(palmCool<=0){palmCool=0.5;toast('高速撞断棕榈 · 轻微减速',1.6);}
+    }else{
+      // 慢速车：停住并推回接触边缘，树完好；不触发自动脱困
+      car.pos.x+=dx/d*(rr-d+0.05);car.pos.z+=dz/d*(rr-d+0.05);
+      car.v=0;palmBlock=0.5;car.stuck=0;
+      if(palmCool<=0){palmCool=0.6;shake=Math.max(shake,0.14);beep(110,0.12);
+        toast('撞上棕榈 · 车停下了，树还在',1.6);}
+    }
+  }
   // 边界放宽到沙滩与近岸；开出堤道太远会落水并拖回公路（有后果的自由）
   const LIM=EXT+42,PIERX=EXT+136;
   if(car.pos.x>EXT+60&&!(Math.abs(car.pos.z)<6.5&&car.pos.x<PIERX)){
@@ -1870,7 +1910,7 @@ function updateCar(dt){
   car.pos.x=Math.min(car.pos.x,LIM);
   car.pos.x=Math.max(car.pos.x,-LIM);car.pos.z=clamp(car.pos.z,-LIM,LIM);
   if(car.hitCool>0)car.hitCool-=dt;
-  if(Math.abs(car.v)<1.2&&th)car.stuck+=dt;else car.stuck=0;
+  if(Math.abs(car.v)<1.2&&th&&palmBlock<=0)car.stuck+=dt;else car.stuck=0;
   if(car.stuck>2)resetCar();
   carGroup.position.copy(car.pos);
   carGroup.rotation.set(0,car.yaw-car.slip*0.5,car.slip*0.7);
@@ -2597,15 +2637,49 @@ function lbSend(rec){
    之前 lbSend 把所有前十回播与 12s 心跳都 POST 进缓存，旧版随机身份又让
    同一 107.0s 以不同 id 反复入档，客户端按 id 去重挡不住 → 榜上出现三条同名单。
    用 text/plain 简单请求避免 CORS 预检。 */
-function lbArchive(rec){
+/* 成绩上报：多主机并行 + 失败排队重发 + 状态可见。
+   纯静态页没有服务端，玩家跨设备看到同一份榜只能靠一个双方可达的公开写入端点；
+   之前单点 POST 到 ntfy.sh 失败就静默丢单，友人跑完 80.9s 他人永远看不到也不知情。 */
+const LB_QUEUE_KEY='nc_lb_queue';
+let lbQueue=[];
+try{lbQueue=JSON.parse(localStorage.getItem(LB_QUEUE_KEY)||'[]');}catch(_){}
+function lbQueueSave(){try{localStorage.setItem(LB_QUEUE_KEY,JSON.stringify(lbQueue.slice(-40)));}catch(_){}}
+const lbMeta2={lastTry:0,ok:0,fail:0,host:''};
+function lbHosts(){
+  const a=[LB_NTFY_HOST];
+  try{const q=new URLSearchParams(location.search).get('lbntfy2');if(q&&/^https?:\/\//.test(q))a.push(q.replace(/\/$/,''));}catch(_){}
+  return [...new Set(a)];
+}
+function lbPost(host,rec){
   const s=JSON.stringify({k:'score',...rec,at:Date.now(),r:netState.room});
-  try{fetch(LB_NTFY_HOST+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
-    headers:{'Content-Type':'text/plain'}}).catch(()=>{});}catch(_){}
+  return fetch(host+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
+    headers:{'Content-Type':'text/plain'}}).then(r=>r.ok);
+}
+function lbArchive(rec){
+  const hosts=lbHosts();let any=false;
+  for(const h of hosts)lbPost(h,rec).then(ok=>{
+    if(ok){lbMeta2.ok++;lbMeta2.host=h;any=true;
+      lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
+    else lbMeta2.fail++;
+  }).catch(()=>{lbMeta2.fail++;});
+  // 保守入队：稍后由心跳核对并补发，成功上报会自动从队列移除
+  lbQueue.push({id:rec.id,n:rec.n,t:rec.t,kind:rec.kind});lbQueueSave();
+  setTimeout(()=>lbRetryQueue(),1600);
+}
+function lbRetryQueue(){
+  if(!lbQueue.length||Date.now()-lbMeta2.lastTry<4000)return;
+  lbMeta2.lastTry=Date.now();
+  const h=lbHosts()[0],q=lbQueue.slice(-12);
+  for(const rec of q)lbPost(h,rec).then(ok=>{
+    if(ok){lbMeta2.ok++;lbMeta2.host=h;
+      lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
+    else lbMeta2.fail++;
+  }).catch(()=>{lbMeta2.fail++;});
 }
 /* 全服同步心跳：10s 驱动，缓存 20s、面板打开 8s、同源存档 30s。
    旧版 setInterval(60s) 与 lbSync 内 60s 节流边界竞争，定时器抖动几毫秒就被
    return，实际常常 120s 才拉一次 —— 这就是「说好一分钟一更新却不动」的根因。 */
-const LB_TICK=5000,LB_POLL_MS=20000,LB_POLL_OPEN=8000,LB_ARCHIVE_MS=30000;
+const LB_TICK=5000,LB_POLL_MS=20000,LB_POLL_OPEN=8000,LB_ARCHIVE_MS=15000;
 function lbSync(force){
   const now=Date.now();
   if(!force&&now-lbMeta.lastSync<LB_ARCHIVE_MS)return;
@@ -2626,6 +2700,7 @@ function lbTick(){
   const gap=open?LB_POLL_OPEN:LB_POLL_MS;
   if(now-(lbMeta.lastPoll||0)>=gap)lbPollLive(true);
   if(now-(lbMeta.lastSync||0)>=LB_ARCHIVE_MS)lbSync(false);
+  lbRetryQueue();
   // 即使没有新成绩，也刷新「最近同步」时间，让面板看得出在动
   if(open)renderRank();
 }
@@ -2675,7 +2750,8 @@ function submitScore(t,kind){
   lbHandle(rec,true);
   lbPersist();lbPublishBest();lbArchive(rec);   // 本次完赛写一条独立成绩到历史归档
   const rank=lbTop(80).findIndex(o=>o.id===lbPid&&o.t===t)+1;
-  toast(isBest?'新纪录 '+t+'s · 全服第 '+rank+' 名':'完赛 '+t+'s · 全服第 '+rank+' 名',3);
+  toast((isBest?'新纪录 '+t+'s · 全服第 '+rank+' 名':'完赛 '+t+'s · 全服第 '+rank+' 名')+
+    ' · 正在同步全服',3);
   if($('rankPanel').classList.contains('show'))renderRank();
 }
 function renderRank(){
@@ -3307,6 +3383,9 @@ function netInfoRender(){
   row('真人 / 模拟',netState.peers.size+(on?1:0)+' / '+netState.ghosts.length);
   row('延迟',lat>0&&lat<9999?Math.round(lat)+' ms':'—');
   row('P2P / 多标签',linked+' / '+bcState.peers);
+  const m=NC_LBMETA();
+  row('成绩上报','成功 '+m.ok+' · 失败 '+m.fail+' · 待重发 '+m.queue);
+  row('上报主机',m.host||m.hosts[0]);
   h+='<div class="nSec">切换房间</div><div class="nRow" style="gap:5px">';
   for(let r=1;r<=ROOM_N;r++)h+='<span class="nBtn" data-room="'+r+'"'+
     (r===netState.room?' style="color:#ffd45e"':'')+'>R'+r+'</span>';
@@ -3769,6 +3848,12 @@ window.NC_AUDIO=()=>({muted,engine:egain?+egain.gain.value.toFixed(5):null,
   hasStepBuf:!!stepBuf,steps:stepCount,osc:osc1?+osc1.frequency.value.toFixed(1):null});
 window.NC_PEDPOS=i=>peds[i]?[peds[i].x,peds[i].z,peds[i].alive]:null;
 window.NC_PALMPOS=i=>palms[i]?[palms[i].x,palms[i].z]:null;
+window.NC_PALMS=()=>({total:palms.length,alive:palms.filter(p=>p.alive).length,
+  fastAt:+(CARS[carType].vmax*PALM_FAST_F).toFixed(1),
+  near:palmsNear(car.pos.x,car.pos.z).map(p=>[+p.x.toFixed(1),+p.z.toFixed(1),p.alive])});
+window.NC_PALM_RENDER=()=>({trunk:streams[S_TRUNK].n,leaf:streams[S_LEAF].n});
+window.NC_PALMSET=(x,z,v)=>{car.pos.set(x,0,z);car.v=v;car.yaw=0;input.th=0;input.br=0;
+  car.stuck=0;palmBlock=0;palmCool=0;updateStreams(true);return NC_PALMS();};
 window.NC_ATTACKSTATE=()=>({cool:+atkCool.toFixed(2),cash,wanted,parts:hitParts.length,
   downT:+downT.toFixed(2),netHitCool:+netHitCool.toFixed(2),
   target:(()=>{const t=attackTarget();return t?{type:t.type,x:+t.x.toFixed(1),z:+t.z.toFixed(1)}:null;})()});
@@ -3779,7 +3864,8 @@ window.NC_DENSITY=()=>({cars:traffic.filter(o=>!o.hidden).length,
   t:+timeOfDay.toFixed(2),job:job.type});
 window.NC_LBID=()=>lbPid;
 window.NC_LBSYNC=()=>{lbSync(true);lbPollLive();return lbMeta;};
-window.NC_LBMETA=()=>({...lbMeta,size:lbState.map.size,tick:LB_TICK,pollMs:LB_POLL_MS,openMs:LB_POLL_OPEN});
+window.NC_LBMETA=()=>({...lbMeta,size:lbState.map.size,tick:LB_TICK,pollMs:LB_POLL_MS,openMs:LB_POLL_OPEN,
+  queue:lbQueue.length,...lbMeta2,hosts:lbHosts()});
 window.NC_LBTICK=()=>lbTick();
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
