@@ -2353,6 +2353,15 @@ function ntfyMessage(e){
 /* HTTP 轮询联机：GET 公共主题的近期缓存（带 since），逐行分发。
    与 WSS 订阅等价，但只需普通 HTTPS 短请求，移动网络与内置浏览器更易通过。 */
 let httpPolling=false;
+/* 轮询窗口内同一条消息会被拉到多次：按「消息内容」做短期去重，
+   否则位置包 8 倍重复、插值 interval 被压到 0.05 导致车身抖动，公共实例也易限流。 */
+const httpSeen=new Set(),httpSeenQ=[];
+function httpFresh(msg){
+  if(httpSeen.has(msg))return false;
+  httpSeen.add(msg);httpSeenQ.push(msg);
+  if(httpSeenQ.length>600){httpSeen.delete(httpSeenQ.shift());}
+  return true;
+}
 const httpHealth={fails:0,lastOk:Date.now()};
 const httpOK=()=>{httpHealth.fails=0;httpHealth.lastOk=Date.now();};
 const httpBAD=()=>{httpHealth.fails++;};
@@ -2361,14 +2370,15 @@ function httpPoll(){
   const c=netState.chain[netState.ci];if(!c)return;
   httpPolling=true;
   const topics=c.topic+','+LOBBY_NTFY+',neoncoast-v3-sig';
-  fetch(NTFY_BASE+'/'+topics+'/json?poll=1&since=12s',{cache:'no-store'})
+  fetch(NTFY_BASE+'/'+topics+'/json?poll=1&since=4s',{cache:'no-store'})
     .then(r=>r.ok?r.text():'').then(txt=>{
       httpPolling=false;httpOK();
       if(!txt)return;
       for(const line of txt.split('\n')){
         if(!line.trim())continue;
         try{const ev=JSON.parse(line);
-          if(ev.message&&ev.message.length<8192)dispatchNetMsg(JSON.parse(ev.message));}catch(_){}
+          if(ev.message&&ev.message.length<8192&&httpFresh(ev.message))
+            dispatchNetMsg(JSON.parse(ev.message));}catch(_){}
       }
     }).catch(()=>{httpPolling=false;httpBAD();});
 }
