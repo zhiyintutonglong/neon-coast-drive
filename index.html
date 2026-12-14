@@ -1068,7 +1068,7 @@ function startJob(type){
     job={type:'escape',time:90};wanted=3;escapeT=0;bust=0;spawnCops();
     toast('逃亡任务 · 90 秒内甩掉 3 星',2.8);
   }else{job={type:'free'};toast('自由巡航 · 随便开',1.8);}
-  job.startedAt=clockT;
+  job.startMs=Date.now();   // 榜单耗时用墙钟，低帧率下游戏时钟会被 clamp 导致成绩失真
   applyDensity();   // 接单立刻清路 / 弃单立刻恢复高峰人流
   beep(660,0.09);
 }
@@ -1084,7 +1084,7 @@ function updateJob(dt){
     if(d2(gate.position,7.5)){
       job.time+=9;job.idx++;beep(880+job.idx*50,0.1);
       if(job.idx>=RACE.length){
-        const t=job.elapsed.toFixed(1);let rec='';
+        const t=((Date.now()-(job.startMs||Date.now()))/1000).toFixed(1);let rec='';
         if(!best||parseFloat(t)<best){best=parseFloat(t);try{localStorage.setItem('nc_best2',String(best));}catch(e){}rec=' · 新纪录!';}
         submitScore(parseFloat(t),'计时赛');
         toast('完赛 '+t+'s'+rec,3.2);job={type:'finish',time:3};gate.visible=false;beep(1040,0.3);
@@ -1100,7 +1100,7 @@ function updateJob(dt){
         marker.position.copy(job.dest);setMarkerColor(0x63ffa0);
         toast('乘客上车 · 送达绿色光圈',2.4);beep(760,0.16);
       }else{
-        const fee=Math.round(100+job.time*4),elapsed=clockT-(job.startedAt||clockT);
+        const fee=Math.round(100+job.time*4),elapsed=(Date.now()-(job.startMs||Date.now()))/1000;
         cash+=fee;beep(980,0.24);
         submitScore(elapsed,'网约车');
         startJob('taxi');toast('送达! +$'+fee,2.4);
