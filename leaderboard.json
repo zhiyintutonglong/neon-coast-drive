@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-14 22:19",
+  "updated": "2026-12-14 22:24",
   "count": 7,
   "entries": [
     {
@@ -63,17 +63,17 @@
       "kind": 5,
       "duplicate": 31
     },
-    "at": "2026-12-14 22:06:56"
+    "at": "2026-12-14 22:24:29"
   },
   "bridge": {
-    "at": "2026-12-14 22:06:56",
+    "at": "2026-12-14 22:24:29",
     "live_count": 3,
     "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
     {
-      "id": "legacy_starport",
+      "id": "xll216j18xr9",
       "n": "星港·回声·M4X",
       "t": 107.0,
       "kind": "计时赛",
@@ -99,56 +99,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 252,
+      "ms": 398,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 101,
+      "ms": 439,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 151,
+      "ms": 767,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 128,
+      "ms": 208,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2623,
+      "ms": 2664,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2871,
+      "ms": 2987,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 491,
+      "ms": 580,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 236,
+      "ms": 231,
       "code": 200
     }
   ]
