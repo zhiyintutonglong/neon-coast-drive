@@ -103,13 +103,17 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 .rankKind{font-size:9px;opacity:.6}
 .rankT{font-weight:900;color:#ffd45e;font-variant-numeric:tabular-nums}
 #rankEmpty{font-size:11px;opacity:.6;text-align:center;padding:18px 0}
-#p2pPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,420px);padding:18px;border-radius:20px;display:none;z-index:20}
+#p2pPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,420px);max-height:86dvh;overflow-y:auto;padding:18px;border-radius:20px;display:none;z-index:20;pointer-events:auto;touch-action:pan-y}
 #p2pPanel.show{display:block}
 #p2pTitle{font-size:16px;font-weight:800;color:#7ef0ff;letter-spacing:.5px}
 #p2pDesc{font-size:11px;line-height:1.6;opacity:.85;margin:8px 0 10px}
 #p2pCode{font-size:30px;font-weight:900;letter-spacing:8px;text-align:center;color:#ffd45e;text-shadow:0 0 18px rgba(255,190,80,.65);margin:4px 0 12px;min-height:36px}
-#p2pLink,#p2pInput,#p2pRelay{width:100%;box-sizing:border-box;font-size:11px;padding:9px;border-radius:10px;border:1px solid rgba(126,240,255,.45);background:rgba(6,12,30,.8);color:#dff8ff;margin-bottom:10px}
-#p2pRelay{border-color:rgba(255,212,94,.4);font-size:10px}
+#p2pLink,#p2pInput,#p2pRelay{width:100%;box-sizing:border-box;font-size:14px;padding:12px 10px;border-radius:10px;border:1px solid rgba(126,240,255,.45);background:rgba(6,12,30,.8);color:#dff8ff;margin-bottom:10px;
+ pointer-events:auto;touch-action:auto;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default;position:relative;z-index:2}
+#p2pPanel input::placeholder{color:rgba(180,220,240,.5)}
+#p2pPanel input:focus{outline:none;border-color:#ffd45e;box-shadow:0 0 0 2px rgba(255,212,94,.28);background:rgba(10,20,44,.95)}
+#p2pLink{font-size:11px;color:#9fe9ff}
+#p2pRelay{border-color:rgba(255,212,94,.4);font-size:12px}
 #p2pRow{display:flex;gap:8px;flex-wrap:wrap}
 #p2pRow .btn{position:static;transform:none;width:auto;flex:1;min-width:88px}
 /* 流畅模式：多叠实时模糊是移动端 GPU 大户，降级为静态半透明 */
@@ -301,9 +305,9 @@ body.menuOpen #menuPanel{padding-top:56px}
     <div id="p2pTitle">双人直连</div>
     <div id="p2pDesc"></div>
     <div id="p2pCode"></div>
-    <input id="p2pLink" readonly placeholder="邀请链接">
-    <input id="p2pInput" placeholder="输入 6 位码 / 粘贴朋友发来的回链">
-    <input id="p2pRelay" placeholder="中继地址（可选）ws://电脑IP:9001/mqtt">
+    <input id="p2pLink" readonly placeholder="邀请链接" autocomplete="off" spellcheck="false">
+    <input id="p2pInput" placeholder="输入 6 位码 / 粘贴朋友发来的回链" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go">
+    <input id="p2pRelay" placeholder="中继地址（可选）ws://电脑IP:9001/mqtt" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url">
     <div id="p2pRow">
       <div id="bP2PCopy" class="btn mini"><span>⧉</span>复制链接</div>
       <div id="bP2PJoin" class="btn mini"><span>↗</span>输入即连</div>
@@ -1745,7 +1749,12 @@ function wheelReturn(dt){
   // 回正力矩：基础慢、随车速增强；松手有过渡而非瞬间弹回
   setWheelAngle(wheelAng*Math.exp(-(3.0+Math.abs(car.v)*0.055)*dt));
 }
-addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;
+/* 面板输入框聚焦时必须完全让路：否则打 6 位码会触发重置/下车/攻击，方向键还被吞掉 */
+const typingIn=()=>{const a=document.activeElement;
+  return !!a&&(a.tagName==='INPUT'||a.tagName==='TEXTAREA'||a.isContentEditable);};
+addEventListener('keydown',e=>{
+  if(typingIn())return;
+  const k=e.key.toLowerCase();keys[k]=1;
   if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
   if(k==='r'&&!e.repeat)resetCar();
   if(k==='e'&&!e.repeat)toggleExit();
@@ -3049,6 +3058,7 @@ function showP2P(title,desc,code,link,showInput){
   $('p2pLink').value=link||'';
   $('p2pInput').style.display=showInput?'block':'none';
   $('p2pRelay').style.display=showInput?'block':'none';
+  if(showInput)$('p2pInput').value='';   // 重开面板别留着上次的码，避免误提交
   return link;
 }
 function codeLink(code){return p2pLink('#c='+code);}
@@ -3143,7 +3153,7 @@ hold($('bP2PCopy'),()=>{
   else $('p2pLink').select();
   toast('已复制链接 · 发给朋友',1.8);
 });
-hold($('bP2PJoin'),async()=>{
+async function p2pJoinAction(){
   const rv=$('p2pRelay').value;
   if(rv&&netState.status!=='online'&&applyRelay(rv)){
     $('p2pRelay').value='';
@@ -3152,6 +3162,15 @@ hold($('bP2PJoin'),async()=>{
     return;
   }
   await p2pAcceptInput($('p2pInput').value);
+}
+hold($('bP2PJoin'),()=>p2pJoinAction());
+// 手机键盘「前往/回车」直接提交，不用再够下面的按钮
+for(const id of ['p2pInput','p2pRelay'])$(id).addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();$(id).blur();p2pJoinAction();}
+});
+// 聚焦输入框时松开所有游戏按键，避免边打字边开车
+for(const id of ['p2pInput','p2pRelay','p2pLink'])$(id).addEventListener('focus',()=>{
+  for(const k in keys)keys[k]=0;input.th=input.br=0;input.drift=false;
 });
 hold($('bP2PRead'),async()=>{
   if(!navigator.clipboard||!navigator.clipboard.readText){
