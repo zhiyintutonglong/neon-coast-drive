@@ -1,11 +1,15 @@
-# NEON COAST 3.1
+# NEON COAST 3.4
 
 20x20 city, 6 tuned cars, 90-degree cornering, first-person cockpit, cinematic post-processing,
-multi-path real multiplayer (MQTT / ntfy / WebRTC P2P), free roam on foot.
+on-foot joystick + melee attacks + street NPCs, and simplified multiplayer.
 Open the Pages URL on your phone to play.
 
-Multiplayer:
-- Auto: public MQTT brokers + ntfy.sh relay, 6 rooms, same-room players share a map.
-- No server: tap "直连" to create an invite link; friend opens it and sends back the answer link.
-- Self-host: python3 relay_server.py 9001 then use ?mqtt=ws://<ip>:9001/mqtt or ?ntfy=http://<ip>:9001
-- ?room=3 fixes a room. ?mqtt= / ?ntfy= use a custom relay.
+## Multiplayer
+- Easiest: tap "直连" to get a 6-digit code (or a link); a friend enters the code and the P2P link is established automatically.
+- DataChannel position sync needs no relay after handshake, but the handshake uses one public/self-hosted relay (i.e. no *self-built* server required).
+- Auto: public MQTT brokers + ntfy.sh relay, 6 rooms; same-room players share a map.
+- Self-host: `python3 relay_server.py 9001`, then `?mqtt=ws://<ip>:9001/mqtt` or `?ntfy=http://<ip>:9001`
+- `?room=3` fixes a room. `?mqtt=` / `?ntfy=` use a custom relay.
+
+## Quality
+「画质」 toggles high (DPR<=1.5, bloom/ACES/4x MSAA) and smooth (DPR 1, no post, no blur) modes.

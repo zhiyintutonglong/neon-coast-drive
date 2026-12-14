@@ -61,6 +61,14 @@ def mqtt_packets(buf):
         out.append((buf[p], buf[i:e], buf[p:e])); p = e
     return out, buf[p:]
 
+def sub_filters(body):
+    fs=[];p=2
+    while p+2<=len(body):
+        ln=(body[p]<<8)|body[p+1];p+=2
+        if p+ln>len(body):break
+        fs.append(body[p:p+ln].decode('latin1'));p+=ln+1
+    return fs
+
 def topic_of(buf):
     ln = (buf[0] << 8) | buf[1]
     return buf[2:2+ln].decode('latin1')
@@ -85,11 +93,11 @@ def mqtt_payload(raw):
 def broadcast(sender, raw, topic):
     import re
     rm = re.search(r'r(\d+)', topic)
-    nt = 'neoncoast-v3-r' + rm.group(1) if rm else None
+    nt = 'neoncoast-v3-sig' if ('/sig/' in topic) else ('neoncoast-v3-r' + rm.group(1) if rm else None)
     payload = mqtt_payload(raw)
     with lock: peers = [(x, v) for x, v in clients.items() if x is not sender]
     for x, v in peers:
-        if v.get('sub') and matches(v['sub'], topic): send_frame(x, raw, 2)
+        if v.get('subs') and any(matches(f,topic) for f in v['subs']): send_frame(x, raw, 2)
         elif v.get('ntfy') and v['ntfy'] == nt:
             send_frame(x, json.dumps({'event': 'message', 'message': payload.decode('utf-8', 'replace')}).encode(), 1)
 
@@ -113,11 +121,16 @@ def broadcast_ntfy(topic, body):
     with lock: peers = [(x, v) for x, v in clients.items()]
     import re
     rm = re.search(r'r(\d+)', topic)
-    mt = ('neoncoast/v3/r' + rm.group(1) + '/p') if rm else ('neoncoast/v3/' + topic)
+    if 'sig' in topic:
+        try: sc = json.loads(body.decode('utf-8','replace')).get('code','')
+        except Exception: sc = ''
+        mt = 'neoncoast/v3/sig/' + str(sc)
+    else:
+        mt = ('neoncoast/v3/r' + rm.group(1) + '/p') if rm else ('neoncoast/v3/' + topic)
     for x, v in peers:
         if v.get('ntfy') == topic:
             send_frame(x, json.dumps({'event': 'message', 'message': body.decode('utf-8', 'replace')}).encode(), 1)
-        elif v.get('sub') and matches(v['sub'], mt):
+        elif v.get('subs') and any(matches(f,mt) for f in v['subs']):
             send_frame(x, mqtt_pub_raw(mt, body), 2)
 
 def http_response(c, code=200, body=b'', ctype='text/plain', extra=''):
@@ -146,7 +159,7 @@ def handle(c):
                 topic = path.lstrip('/')
                 # ntfy 发布：同时推给 ntfy 订阅者与兼容的 MQTT 订阅者
                 broadcast_ntfy(topic, body)
-                log('POST', topic, len(body))
+                log('POST', topic, len(body), body[:110].decode('utf-8','replace'))
                 http_response(c, 200, b'OK')
             else:
                 http_response(c, 200, b'NEON COAST relay OK. Use ?mqtt= or ?ntfy=\n')
@@ -155,7 +168,7 @@ def handle(c):
         c.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'
                    'Connection: Upgrade\r\nSec-WebSocket-Accept: ' + ws_accept(key) + '\r\n\r\n').encode())
         ntfy_topic = path[:-3] if path.endswith('/ws') else None
-        with lock: clients[c] = {'sub': None, 'ntfy': ntfy_topic.lstrip('/') if ntfy_topic else None}
+        with lock: clients[c] = {'subs': [], 'ntfy': ntfy_topic.lstrip('/') if ntfy_topic else None}
         log('WS CONNECT', path, 'ntfy=' + str(ntfy_topic))
         residual = b''
         while True:
@@ -170,9 +183,9 @@ def handle(c):
                 if ntfy_topic is not None: continue
                 if t == 1: send_frame(c, bytes([0x20, 0x02, 0x00, 0x00]), 2)
                 elif t == 8:
-                    pid = body[0:2]; sub = topic_of(body[2:])
-                    with lock: clients[c]['sub'] = sub
-                    send_frame(c, bytes([0x90, 0x03]) + pid + bytes([0x00]), 2)
+                    pid = body[0:2]; fs = sub_filters(body)
+                    with lock: clients[c]['subs'] = fs
+                    send_frame(c, bytes([0x90, 0x02+len(fs)]) + pid + bytes([0])*len(fs), 2)
                 elif t == 3: broadcast(c, raw, topic_of(body))
                 elif t == 12: send_frame(c, bytes([0xD0, 0x00]), 2)
     except Exception as e:
