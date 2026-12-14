@@ -24,16 +24,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Pull cached scores and merge into history
-        run: python3 scripts/aggregate_lb.py
-      - name: Commit if changed
+      # GitHub cron 最小粒度 5 分钟；一个 run 内每分钟归档一次，连续覆盖整个间隔。
+      # 脚本按实质内容决定是否提交，无新成绩时不会推送、不会触发 Pages 重建。
+      - name: Aggregate every minute for 5 minutes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add leaderboard.json
-          if git diff --cached --quiet; then
-            echo "no leaderboard change"
-          else
-            git commit -m "chore: sync global leaderboard history [skip ci]"
-            git push
-          fi
+          for i in 1 2 3 4 5; do
+            echo "--- pass $i ---"
+            python3 scripts/aggregate_lb.py
+            git add leaderboard.json
+            if git diff --cached --quiet; then
+              echo "no leaderboard change"
+            else
+              git commit -m "chore: sync global leaderboard history [skip ci]"
+              git push
+            fi
+            if [ "$i" -lt 5 ]; then sleep 55; fi
+          done

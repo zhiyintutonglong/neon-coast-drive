@@ -103,6 +103,16 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 .rankKind{font-size:9px;opacity:.6}
 .rankT{font-weight:900;color:#ffd45e;font-variant-numeric:tabular-nums}
 #rankEmpty{font-size:11px;opacity:.6;text-align:center;padding:18px 0}
+#rankMe{display:flex;align-items:center;gap:7px;margin:2px 0 8px;font-size:10px;opacity:.92}
+#rankMeLabel{white-space:nowrap;opacity:.7}
+#rankName{flex:1;min-width:0;box-sizing:border-box;font-size:12px;padding:8px 9px;border-radius:9px;border:1px solid rgba(126,240,255,.45);background:rgba(6,12,30,.8);color:#dff8ff;
+ pointer-events:auto;touch-action:auto;user-select:text;-webkit-user-select:text;position:relative;z-index:2}
+#rankName:focus{outline:none;border-color:#ffd45e;box-shadow:0 0 0 2px rgba(255,212,94,.28)}
+#rankNameBtn{pointer-events:auto;position:static;transform:none;width:auto;min-width:0;padding:8px 11px;border-radius:9px;font-size:10px;font-weight:800}
+#rankSync{font-size:10px;line-height:1.65;margin:6px 0 10px;padding:8px 9px;border-radius:9px;background:rgba(255,212,94,.08);border:1px solid rgba(255,212,94,.26)}
+#rankSync.ok{background:rgba(126,255,190,.08);border-color:rgba(126,255,190,.3)}
+#rankSync b{color:#ffd45e}
+#rankRetry{pointer-events:auto;position:static;transform:none;width:auto;min-width:0;padding:5px 9px;border-radius:8px;font-size:10px;font-weight:800;margin-left:6px}
 #p2pPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,420px);max-height:86dvh;overflow-y:auto;padding:18px;border-radius:20px;display:none;z-index:20;pointer-events:auto;touch-action:pan-y}
 #p2pPanel.show{display:block}
 #p2pTitle{font-size:16px;font-weight:800;color:#7ef0ff;letter-spacing:.5px}
@@ -318,6 +328,8 @@ body.menuOpen #menuPanel{padding-top:56px}
   <div id="rankPanel" class="glass">
     <div id="rankHead"><div id="rankTitle">跑单速度榜 · TOP 10</div><div id="rankClose" class="btn">✕ 关闭</div></div>
     <div id="rankNote">全服玩家计时赛 9 门完赛记录 · 耗时越短越靠前 · 每条完赛独立上榜</div>
+    <div id="rankMe"><span id="rankMeLabel">我的昵称</span><input id="rankName" maxlength="20" placeholder="给自己起个名字"><div id="rankNameBtn" class="btn">改名</div></div>
+    <div id="rankSync"></div>
     <div id="rankList"></div>
     <div id="rankEmpty">还没有成绩 · 跑完 9 门计时赛就能上榜</div>
   </div>
@@ -2568,9 +2580,16 @@ const lbPid=(()=>{
     try{localStorage.setItem(LB_PID_KEY,p);}catch(_){}
   }return p;
 })();
+/* 榜单昵称必须与设备绑定且可区分：旧版会从本机历史榜「认领最快那条的昵称」，
+   结果每个新测试者都叫同一个名字（全是「海岸·快车」），根本分不清谁跑的。
+   现在首次生成为 随机中文名 + 3 位后缀，并立刻持久化；面板里可手动改名。 */
 let lbPname=(()=>{
   let n=null;try{n=localStorage.getItem(LB_PNAME_KEY);}catch(_){}
-  return (n&&n.length<=20)?n:String(netState.name||'车手').slice(0,20);
+  if(n&&n.length<=20)return n;
+  const suf=Math.random().toString(36).slice(2,5).toUpperCase();
+  n=(String(netState.name||'车手')+'·'+suf).slice(0,20);
+  try{localStorage.setItem(LB_PNAME_KEY,n);}catch(_){}
+  return n;
 })();
 function lbPersist(){
   try{localStorage.setItem(LB_KEY,JSON.stringify(lbTop(60)));}catch(_){}
@@ -2580,19 +2599,8 @@ function lbLoad(){
     const a=JSON.parse(localStorage.getItem(LB_KEY)||'[]');
     // 持久化的是精简记录（无 k 字段），加载时补上，否则会被 lbHandle 的类型校验全部丢掉
     if(Array.isArray(a)){
-      // 旧版（V3.7 及之前）每次刷新随机身份：若本机还没有稳定昵称却有历史成绩，
-      // 认领最快那条的名字作为本玩家昵称，并把同昵称成绩迁到稳定 id。仅本机生效，
-      // 不会让其他新玩家把服务端 legacy 条误认成自己。
-      if(a.length&&!lbBest()){
-        const best=Math.min(...a.filter(d=>d&&+d.t>0).map(d=>+d.t));
-        const mine=a.find(d=>d&&+d.t===best);
-        if(mine&&mine.n){lbPname=String(mine.n).slice(0,20);
-          try{localStorage.setItem(LB_PNAME_KEY,lbPname);}catch(_){}}
-      }
-      for(const d of a){
-        if(d&&d.n===lbPname&&d.id!==lbPid&&+d.t>0)lbHandle({k:'score',...d,id:lbPid},true,true);
-        lbHandle({k:'score',...d},true,true);
-      }
+      // 只加载历史成绩，绝不认领别人昵称、绝不把别人成绩迁成自己的 id
+      for(const d of a)lbHandle({k:'score',...d},true,true);
     }
     try{if(!localStorage.getItem(LB_PNAME_KEY))localStorage.setItem(LB_PNAME_KEY,lbPname);}catch(_){}
   }catch(_){}
@@ -2657,12 +2665,12 @@ function lbSend(rec){
 /* 成绩上报：多主机并行 + 失败排队重发 + 状态可见。
    纯静态页没有服务端，玩家跨设备看到同一份榜只能靠一个双方可达的公开写入端点；
    之前单点 POST 到 ntfy.sh 失败就静默丢单，友人跑完 80.9s 他人永远看不到也不知情。 */
-const LB_WORKFLOW_YML="name: Aggregate global leaderboard\n\non:\n  schedule:\n    - cron: '*/5 * * * *'\n  workflow_dispatch:\n  push:\n    paths:\n      - 'scripts/aggregate_lb.py'\n      - '.github/workflows/leaderboard.yml'\n\npermissions:\n  contents: write\n\nconcurrency:\n  group: leaderboard\n  cancel-in-progress: false\n\njobs:\n  aggregate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.11'\n      - name: Pull cached scores and merge into history\n        run: python3 scripts/aggregate_lb.py\n      - name: Commit if changed\n        run: |\n          git config user.name \"github-actions[bot]\"\n          git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n          git add leaderboard.json\n          if git diff --cached --quiet; then\n            echo \"no leaderboard change\"\n          else\n            git commit -m \"chore: sync global leaderboard history [skip ci]\"\n            git push\n          fi\n";
+const LB_WORKFLOW_YML="name: Aggregate global leaderboard\n\non:\n  schedule:\n    - cron: '*/5 * * * *'\n  workflow_dispatch:\n  push:\n    paths:\n      - 'scripts/aggregate_lb.py'\n      - '.github/workflows/leaderboard.yml'\n\npermissions:\n  contents: write\n\nconcurrency:\n  group: leaderboard\n  cancel-in-progress: false\n\njobs:\n  aggregate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.11'\n      # GitHub cron 最小粒度 5 分钟；一个 run 内每分钟归档一次，连续覆盖整个间隔。\n      # 脚本按实质内容决定是否提交，无新成绩时不会推送、不会触发 Pages 重建。\n      - name: Aggregate every minute for 5 minutes\n        run: |\n          git config user.name \"github-actions[bot]\"\n          git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n          for i in 1 2 3 4 5; do\n            echo \"--- pass $i ---\"\n            python3 scripts/aggregate_lb.py\n            git add leaderboard.json\n            if git diff --cached --quiet; then\n              echo \"no leaderboard change\"\n            else\n              git commit -m \"chore: sync global leaderboard history [skip ci]\"\n              git push\n            fi\n            if [ \"$i\" -lt 5 ]; then sleep 55; fi\n          done\n";
 const LB_QUEUE_KEY='nc_lb_queue';
 let lbQueue=[];
 try{lbQueue=JSON.parse(localStorage.getItem(LB_QUEUE_KEY)||'[]');}catch(_){}
 function lbQueueSave(){try{localStorage.setItem(LB_QUEUE_KEY,JSON.stringify(lbQueue.slice(-40)));}catch(_){}}
-const lbMeta2={lastTry:0,ok:0,fail:0,host:''};
+const lbMeta2={lastTry:0,ok:0,fail:0,host:'',retryHost:0,lastScore:null,uploaded:false,archived:false};
 function lbHosts(){
   const a=[LB_NTFY_HOST];
   try{const q=new URLSearchParams(location.search).get('lbntfy2');if(q&&/^https?:\/\//.test(q))a.push(q.replace(/\/$/,''));}catch(_){}
@@ -2674,9 +2682,13 @@ function lbPost(host,rec){
     headers:{'Content-Type':'text/plain'}}).then(r=>r.ok);
 }
 function lbArchive(rec){
-  const hosts=lbHosts();let any=false;
+  const hosts=lbHosts();
+  // 最近一单的同步状态：面板直接可见，不再让玩家猜「到底传出去没有」
+  lbMeta2.lastScore={t:rec.t,n:rec.n,at:rec.at||Date.now()};
+  lbMeta2.uploaded=false;lbMeta2.archived=false;
   for(const h of hosts)lbPost(h,rec).then(ok=>{
-    if(ok){lbMeta2.ok++;lbMeta2.host=h;any=true;
+    if(ok){lbMeta2.ok++;lbMeta2.host=h;
+      if(lbMeta2.lastScore&&lbMeta2.lastScore.t===rec.t)lbMeta2.uploaded=true;
       lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
     else lbMeta2.fail++;
   }).catch(()=>{lbMeta2.fail++;});
@@ -2687,7 +2699,8 @@ function lbArchive(rec){
 function lbRetryQueue(){
   if(!lbQueue.length||Date.now()-lbMeta2.lastTry<4000)return;
   lbMeta2.lastTry=Date.now();
-  const h=lbHosts()[0],q=lbQueue.slice(-12);
+  // 轮转所有上报主机：旧版固定用第一个，第一个被墙时队列永远补发不出去
+  const hs=lbHosts(),h=hs[(lbMeta2.retryHost++)%hs.length],q=lbQueue.slice(-12);
   for(const rec of q)lbPost(h,rec).then(ok=>{
     if(ok){lbMeta2.ok++;lbMeta2.host=h;
       lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
@@ -2712,6 +2725,11 @@ function lbSync(force){
     if(Array.isArray(d.relay)){
       bridgeState.relay=d.relay;
       bridgeState.ok=d.relay.filter(r=>r.ok).length;bridgeState.total=d.relay.length;
+    }
+    // 本机刚跑的单是否已进权威档 / 同源桥镜像
+    if(lbMeta2.lastScore){
+      const mine=[...(d.entries||[]),...(d.live||[])].some(e=>e.id===lbPid&&Math.abs(+e.t-lbMeta2.lastScore.t)<0.05);
+      if(mine)lbMeta2.archived=true;
     }
     const b=d.bridge||{};
     bridgeState.at=b.at||'';bridgeState.live=b.live_count||(d.live||[]).length;
@@ -2794,6 +2812,26 @@ function renderRank(){
       ' · '+lbMeta.arch.at.slice(11)+' 拉取缓存 '+lbMeta.arch.poll_lines+' 条 / 新增 '+lbMeta.arch.new_runs+' 单':'')+
     (bridgeState.at?'。同源桥 '+bridgeState.at.slice(11)+' 镜像 '+bridgeState.live+' 条近况 · 服务端中继 '+bridgeState.ok+'/'+bridgeState.total+' 可达(每 5 分钟归档)':'')+
     '。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
+  // 昵称：一眼知道自己是谁，且能改名区分不同测试者
+  const ni=$('rankName');
+  if(ni&&document.activeElement!==ni)ni.value=lbPname;
+  const sy=$('rankSync');
+  if(sy){
+    const q=lbQueue.length,L=lbMeta2.lastScore;
+    let msg='';
+    if(L){
+      const st=lbMeta2.archived?'<b>已进全服榜</b>':(lbMeta2.uploaded?'<b>已上传</b> · 等待下一次归档（最多 5 分钟）':
+        '<b>还没传出去</b> · 正在自动重发');
+      msg='本次成绩 <b>'+L.t.toFixed(1)+'s</b> · '+st;
+    }else msg='跑完 9 门计时赛，这里会显示本单同步状态';
+    if(q)msg+=' · 待重发 '+q+' 单';
+    sy.className=lbMeta2.archived?'ok':'';
+    sy.innerHTML=msg+'<span id="rankRetry" class="btn">立即重试</span>';
+    const rb=$('rankRetry');
+    if(rb)rb.onclick=()=>{lbMeta2.lastTry=0;lbRetryQueue();
+      if(L&&!lbMeta2.uploaded)lbArchive({id:lbPid,n:lbPname,t:L.t,kind:'计时赛',at:L.at});
+      toast('已重新发起同步',1.6);setTimeout(renderRank,500);};
+  }
   $('rankEmpty').style.display=list.length?'none':'block';
   box.innerHTML='';
   list.forEach((o,i)=>{
@@ -2807,6 +2845,18 @@ function renderRank(){
     box.appendChild(d);
   });
 }
+/* 改名：测试者自己设唯一昵称，不再出现两个人同名分不清 */
+function lbRename(){
+  const el=$('rankName');if(!el)return;
+  const v=String(el.value||'').trim().slice(0,20);
+  if(!v){toast('昵称不能为空',1.6);return;}
+  lbPname=v;
+  try{localStorage.setItem(LB_PNAME_KEY,v);}catch(_){}
+  toast('昵称已改为 '+v+' · 之后的成绩用新名字',2.4);
+  el.blur();renderRank();
+}
+$('rankNameBtn').addEventListener('click',lbRename);
+$('rankName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lbRename();}});
 hold($('rankClose'),()=>$('rankPanel').classList.remove('show'));
 hold($('mission'),()=>{renderRank();$('rankPanel').classList.add('show');lbSync(true);});
 function spawnGhosts(){
@@ -3906,7 +3956,8 @@ window.NC_LBMETA=()=>({...lbMeta,size:lbState.map.size,tick:LB_TICK,pollMs:LB_PO
 window.NC_LBTICK=()=>lbTick();
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
-window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');   // 验收钩子，同样受统一规则约束
+window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
+window.NC_NAME=()=>lbPname;   // 验收钩子，同样受统一规则约束
 window.NC_LBPUSH=o=>lbHandle(o,false);
 requestAnimationFrame(frame);
 }
