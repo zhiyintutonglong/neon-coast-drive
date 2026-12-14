@@ -92,6 +92,15 @@ def main():
         if str(o['id']).startswith('legacy_') and any(
                 x['id'] != o['id'] and x['n'] == o['n'] for x in best.values()):
             best.pop(o['id'], None)
+    # 同名同耗时去重：旧版随机身份把同一单以不同 id 反复入档，收敛为一条
+    seen, uniq = set(), {}
+    for o in sorted(best.values(), key=lambda o: (o['t'], o.get('at') or 0)):
+        key = (o['n'], o['t'])
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq[o['id']] = o
+    best = uniq
     entries = sorted(best.values(), key=lambda o: o['t'])[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries}

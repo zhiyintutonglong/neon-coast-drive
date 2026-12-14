@@ -1478,13 +1478,14 @@ function doAttack(){
   }
 }
 /* ---------- 步行摇杆 ---------- */
-const joy={x:0,y:0,id:-1};
+const joy={x:0,y:0,sx:0,sy:0,id:-1,refYaw:null};
+function joyLock(){if(joy.refYaw===null)joy.refYaw=camYaw;}
 function joySet(e){
   const el=$('joystick'),r=el.getBoundingClientRect();
   let dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2);
   const lim=r.width*0.34,d=Math.hypot(dx,dy)||1,k=Math.min(1,lim/d);
   dx*=k;dy*=k;
-  joy.x=dx/lim;joy.y=dy/lim;
+  joy.x=dx/lim;joy.y=dy/lim;joyLock();
   $('joyKnob').style.transform='translate('+dx+'px,'+dy+'px)';
 }
 const joyEl=$('joystick');
@@ -1493,6 +1494,7 @@ joyEl.addEventListener('pointerdown',e=>{e.preventDefault();joy.id=e.pointerId;
   joySet(e);});
 joyEl.addEventListener('pointermove',e=>{if(e.pointerId===joy.id)joySet(e);});
 const joyEnd=e=>{if(e.pointerId!==joy.id)return;joy.id=-1;joy.x=joy.y=0;
+  joy.sx=joy.sy=0;joy.refYaw=null;
   $('joyKnob').style.transform='translate(0,0)';};
 joyEl.addEventListener('pointerup',joyEnd);joyEl.addEventListener('pointercancel',joyEnd);
 joyEl.addEventListener('lostpointercapture',joyEnd);
@@ -1506,7 +1508,7 @@ function applyModeUI(){
   $('joystick').classList.toggle('show',footMode);
   $('bAttack').classList.toggle('show',footMode);
   $('bExit').innerHTML='<span>☻</span>'+(footMode?'上车':'下车');
-  if(footMode){joy.x=joy.y=0;joy.id=-1;$('joyKnob').style.transform='translate(0,0)';}
+  if(footMode){joy.x=joy.y=joy.sx=joy.sy=0;joy.id=-1;joy.refYaw=null;$('joyKnob').style.transform='translate(0,0)';}
   else{input.jx=0;input.jy=0;}
 }
 
@@ -1836,27 +1838,41 @@ function updateCar(dt){
 
 /* ---------- 步行模式 ---------- */
 function updateFoot(dt){
-  // 摇杆方向 = 屏幕方向，按【相机】朝向映射；人物转身与镜头解耦，转圈时不会越推越歪
+  /* 摇杆手感三件套：
+     1 输入低通平滑，滤掉触屏抖动，但 knob 视觉仍即时跟手
+     2 0.12 径向死区 + 重映射，小推杆能慢走、推到底自动奔跑
+     3 按下摇杆时锁定参考朝向：整个推杆期间方向不随镜头慢跟漂移，
+       位移直接走摇杆方向（人物转身只做视觉），推哪走哪、不再"起步绕圈" */
   let jx=joy.x,jy=joy.y;
   if(Math.abs(jx)<0.02&&Math.abs(jy)<0.02){
     jx=(keys['d']||keys['arrowright']?1:0)-(keys['a']||keys['arrowleft']?1:0);
     jy=(keys['s']||keys['arrowdown']?1:0)-(keys['w']||keys['arrowup']?1:0);
-    if(jx||jy){const l=Math.hypot(jx,jy);jx/=l;jy/=l;}
+    if(jx||jy){const l=Math.hypot(jx,jy);jx/=l;jy/=l;joyLock();}
   }
-  let mag=clamp(Math.hypot(jx,jy),0,1);
+  const k=1-Math.exp(-20*dt);
+  joy.sx=lerp(joy.sx,jx,k);joy.sy=lerp(joy.sy,jy,k);
+  const raw=clamp(Math.hypot(joy.sx,joy.sy),0,1);
+  const DEAD=0.12;
+  let mag=raw<=DEAD?0:clamp((raw-DEAD)/(1-DEAD),0,1);
   if(downT>0)mag=0;   // 被击倒短暂失能
-  if(mag>0.06){
-    const fX=-Math.sin(camYaw),fZ=-Math.cos(camYaw),rX=-fZ,rZ=fX;
-    let wx=rX*jx-fX*jy,wz=rZ*jx-fZ*jy;
+  if(mag>0){
+    const ref=joy.refYaw===null?camYaw:joy.refYaw;
+    const fX=-Math.sin(ref),fZ=-Math.cos(ref),rX=-fZ,rZ=fX;
+    let wx=(rX*joy.sx-fX*joy.sy)/raw,wz=(rZ*joy.sx-fZ*joy.sy)/raw;
     const wl=Math.hypot(wx,wz)||1;wx/=wl;wz/=wl;
     const want=Math.atan2(-wx,-wz);
-    // 人物快速转身（14/s），但镜头另算；摇杆参考系稳定，不会自己带偏自己
-    foot.yaw+=Math.atan2(Math.sin(want-foot.yaw),Math.cos(want-foot.yaw))*(1-Math.exp(-14*dt));
-    const max=mag>0.82?14:9.5;   // 摇杆推到底自动奔跑
-    foot.v=lerp(foot.v,max*mag,1-Math.exp(-8*dt));
-  }else foot.v*=Math.exp(-9*dt);
-  const fx=-Math.sin(foot.yaw),fz=-Math.cos(foot.yaw);
-  foot.pos.x+=fx*foot.v*dt;foot.pos.z+=fz*foot.v*dt;
+    // 人物视觉转身更快更顺（16/s），但不改变实际行进方向
+    foot.yaw+=Math.atan2(Math.sin(want-foot.yaw),Math.cos(want-foot.yaw))*(1-Math.exp(-16*dt));
+    // 转身未对齐时略微压速，给"转身有代价"的手感又不打滑偏航
+    const align=Math.max(0,(-Math.sin(foot.yaw))*wx+(-Math.cos(foot.yaw))*wz);
+    const max=mag>0.82?14:9.5;
+    foot.v=lerp(foot.v,max*mag*(0.62+0.38*align),1-Math.exp(-9*dt));
+    foot.pos.x+=wx*foot.v*dt;foot.pos.z+=wz*foot.v*dt;
+  }else{
+    foot.v*=Math.exp(-8*dt);
+    const fx=-Math.sin(foot.yaw),fz=-Math.cos(foot.yaw);
+    foot.pos.x+=fx*foot.v*dt;foot.pos.z+=fz*foot.v*dt;   // 松杆自然滑行一小段
+  }
   // 建筑推出（半径更小，能钻进车进不去的缝）
   const R=0.62;
   for(const b of boxesNear(foot.pos.x,foot.pos.z)){
@@ -2382,7 +2398,21 @@ function lbHandle(d,silent,trusted){
   const kind='计时赛';
   const old=lbState.map.get(d.id);
   if(old&&old.t<=t)return false;
-  lbState.map.set(d.id,{id:d.id,n:d.n,t:+t.toFixed(1),kind,at:d.at||Date.now()});
+  const nt=+t.toFixed(1);
+  // 同名同耗时去重：旧版每次刷新换 id，同一单会被以不同 id 重播多次。
+  // 有重复时只保留一条；若新包正是本玩家身份，把重复条迁移过来以保住 me 高亮。
+  let dupKey=null;
+  for(const [k,o] of lbState.map)if(o.n===d.n&&o.t===nt){dupKey=k;break;}
+  if(dupKey!==null){
+    if(d.id===lbPid&&dupKey!==lbPid){
+      const keep=lbState.map.get(dupKey);
+      lbState.map.delete(dupKey);
+      lbState.map.set(lbPid,{...keep,id:lbPid});
+    }
+    if(!silent){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}
+    return false;
+  }
+  lbState.map.set(d.id,{id:d.id,n:d.n,t:nt,kind,at:d.at||Date.now()});
   if(lbState.map.size>LB_MAX){
     const arr=lbTop(lbState.map.size);
     lbState.map.clear();for(const o of arr.slice(0,LB_MAX))lbState.map.set(o.id,o);
@@ -2404,8 +2434,13 @@ function lbSend(rec){
   }
   for(const d of p2p.dc)if(d.readyState==='open'){try{d.send(s);}catch(_){}}
   if(bcState.ch){try{bcState.ch.postMessage(JSON.parse(s));}catch(_){}}
-  // 无论当前走 MQTT / ntfy / P2P 哪条路，都额外写一份到历史归档主题。
-  // 用 text/plain 简单请求避免 CORS 预检；ntfy 公共主题默认缓存消息供 Actions 拉取。
+}
+/* 归档主题只接收「本次真实完赛」一条，绝不接收回播/周期重播包。
+   之前 lbSend 把所有前十回播与 12s 心跳都 POST 进缓存，旧版随机身份又让
+   同一 107.0s 以不同 id 反复入档，客户端按 id 去重挡不住 → 榜上出现三条同名单。
+   用 text/plain 简单请求避免 CORS 预检。 */
+function lbArchive(rec){
+  const s=JSON.stringify({k:'score',...rec,at:Date.now(),r:netState.room});
   try{fetch(LB_NTFY_HOST+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
     headers:{'Content-Type':'text/plain'}}).catch(()=>{});}catch(_){}
 }
@@ -2460,7 +2495,7 @@ function submitScore(t,kind){
   const old=lbState.map.get(lbPid);
   const isBest=!old||t<old.t;
   lbHandle({k:'score',id:lbPid,n:lbPname,t,kind,at:Date.now()},true);
-  lbPersist();lbPublishBest();
+  lbPersist();lbPublishBest();lbArchive(lbBest());   // 本次完赛写一份到历史归档主题
   const rank=lbTop(50).findIndex(o=>o.id===lbPid)+1;
   toast(isBest?'新纪录 '+t+'s · 全服第 '+rank+' 名':'完赛 '+t+'s · 全服第 '+rank+' 名',3);
   if($('rankPanel').classList.contains('show'))renderRank();
@@ -3408,7 +3443,12 @@ window.NC_POLICE=()=>({escapeT,nearest:cops.filter(o=>o.active).map(o=>+Math.hyp
 window.NC_PEDS=()=>({n:peds.length,alive:peds.filter(p=>p.alive).length,
   drawn:pedBody.count,sample:peds.slice(0,3).map(p=>[+p.x.toFixed(0),+p.z.toFixed(0),p.alive])});
 window.NC_ATTACK=()=>doAttack();
-window.NC_JOY=(x,y)=>{joy.x=x;joy.y=y;$('joyKnob').style.transform='translate('+(x*50)+'px,'+(y*50)+'px)';};
+window.NC_JOY=(x,y)=>{joy.x=x;joy.y=y;joy.sx=x;joy.sy=y;
+  if(x||y)joyLock();else joy.refYaw=null;
+  $('joyKnob').style.transform='translate('+(x*50)+'px,'+(y*50)+'px)';};
+window.NC_JOYSTATE=()=>({x:+joy.x.toFixed(3),y:+joy.y.toFixed(3),sx:+joy.sx.toFixed(3),
+  sy:+joy.sy.toFixed(3),ref:joy.refYaw===null?null:+joy.refYaw.toFixed(3),
+  v:+foot.v.toFixed(2),yaw:+foot.yaw.toFixed(3)});
 window.NC_SIG=()=>({...sigState,p2p:NC_P2P(),online:netState.status});
 window.NC_NETDIAG=()=>({
   rtt:p2p.rtt||0,lastOk:LAST_OK,bc:!!bcState.ch,bcPeers:bcState.peers,
