@@ -328,7 +328,7 @@ body.menuOpen #menuPanel{padding-top:56px}
   <div id="rankPanel" class="glass">
     <div id="rankHead"><div id="rankTitle">跑单速度榜 · TOP 10</div><div id="rankClose" class="btn">✕ 关闭</div></div>
     <div id="rankNote">全服玩家计时赛 9 门完赛记录 · 耗时越短越靠前 · 每条完赛独立上榜</div>
-    <div id="rankMe"><span id="rankMeLabel">我的昵称</span><input id="rankName" maxlength="20" placeholder="给自己起个名字"><div id="rankNameBtn" class="btn">改名</div></div>
+    <div id="rankMe"><span id="rankMeLabel">我的昵称</span><input id="rankName" maxlength="20" placeholder="如：星港·回声·M4X"><div id="rankNameBtn" class="btn">改名</div></div>
     <div id="rankSync"></div>
     <div id="rankList"></div>
     <div id="rankEmpty">还没有成绩 · 跑完 9 门计时赛就能上榜</div>
@@ -2211,6 +2211,21 @@ function buildChain(){
     const i=c.findIndex((q,j)=>j>0&&healthGet(q).ok>=2&&healthGet(q).fail===0);
     if(i>1)c.splice(1,0,c.splice(i,1)[0]);
   }
+  // 移动网络/微信内置浏览器常拦非 443 端口；服务端探测存活 + 国内节点优先
+  if(!CUSTOM_MQTT&&bridgeState.relay.length&&c.length>2){
+    const alive=new Set(bridgeState.relay.filter(r=>r.ok).map(r=>r.url||r.label));
+    const score=q=>{
+      const u=q.url||q.label;let v=0;
+      if(alive.has(u))v+=4;
+      if(/:443\/|:443$/.test(u)||u==='https://ntfy.sh')v+=3;
+      if(/broker-cn\.emqx\.io/.test(u))v+=2;
+      if(healthGet(q).ok>0)v+=1;
+      return v;
+    };
+    const first=LAST_OK?c.slice(0,1):[],rest=c.slice(first.length);
+    rest.sort((a,b)=>score(b)-score(a));
+    c.length=0;c.push(...first,...rest);
+  }
   netState.chain=c;return c;
 }
 function closeWs(){
@@ -2221,14 +2236,17 @@ function closeWs(){
 }
 /* 并行竞速：一批同时探测多个候选，谁先握手成功就用谁，其余立即关闭。
    旧版逐个 2.6s 超时 + 240ms 间隔，8 个候选最坏 20 秒以上；现在一批覆盖 3 个。 */
-const RACE_N=3,RACE_TIMEOUT=2700;
-const netRace={token:0,winMs:0,retried:null,batch:[]};
+const RACE_N=4,RACE_TIMEOUT=4200;
+const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0};
 function netOffline(){
   // 用到手的服务端探测结果重排候选，下次重连优先试活着的节点
   if(bridgeState.relay.length){buildChain();netState.ci=0;}
   else netState.ci=Math.max(0,netState.chain.length-1);
   netState.status='offline';netState.kind='offline';netStatus();
-  toast('公共联机节点不可达 · 可点「直连」用邀请链接 P2P',3);
+  // 旧版到这里就永久离线，网络恢复也不会再试 —— 这是「时不时连不上」的主因
+  netRace.backoff=Math.min(30000,Math.max(6000,(netRace.backoff||0)*1.6));
+  netRace.retryAt=Date.now()+netRace.backoff;
+  toast('公共联机节点不可达 · 自动重试中 · 也可用「直连」邀请链接',3);
 }
 function netConnect(){
   if(!netState.on||!started)return;
@@ -2238,7 +2256,7 @@ function netConnect(){
   closeWs();raceStart(netState.ci);
 }
 function raceStart(from){
-  const token=++netRace.token,t0=Date.now();
+  const token=++netRace.token,t0=Date.now();netRace.since=Date.now();
   const batch=netState.chain.slice(from,from+RACE_N).map((c,i)=>({c,i:from+i,ws:null}));
   if(!batch.length){netOffline();return;}
   netRace.batch=batch;netRace.retried=null;
@@ -2265,10 +2283,16 @@ function raceStart(from){
       clearTimeout(tm);
       if(won||token!==netRace.token){try{ws.close();}catch(_){}return;}
       won=true;netRace.winMs=Date.now()-t0;
+      // 公共代理常接受 WS 却不回 CONNACK：没有这个兜底就会永远卡「连接中」
+      const ck=setTimeout(()=>{
+        if(netState.ws===ws&&netState.status!=='online'){netFail();}
+      },5000);
+      ws._ck=ck;
       for(const x of batch)if(x.ws&&x.ws!==ws){
         try{x.ws.onclose=null;x.ws.onmessage=null;x.ws.onerror=null;x.ws.close();}catch(_){}}
       netState.ci=o.i;netState.kind=o.c.k;netState.ws=ws;netState.buf=new Uint8Array(0);
-      ws.onerror=()=>{};ws.onclose=()=>{clearTimeout(tm);netFail();};
+      ws._ck=ck;
+      ws.onerror=()=>{};ws.onclose=()=>{clearTimeout(tm);if(ws._ck)clearTimeout(ws._ck);netFail();};
       if(o.c.k==='mqtt'){
         ws.onmessage=e=>netRead(e.data);
         try{ws.send(mqConnect());}catch(e){netFail();}
@@ -2321,7 +2345,9 @@ function sigSubscribe(){
 }
 function netOnline(label){
   if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
-  netState.status='online';sigSubscribe();netPublish();publishLobby();netStatus();
+  netState.status='online';netRace.retryAt=0;netRace.backoff=0;
+  if(netState.ws&&netState.ws._ck){clearTimeout(netState.ws._ck);netState.ws._ck=null;}
+  sigSubscribe();netPublish();publishLobby();netStatus();
   // 榜单：新人上线喊一声，在线玩家回播各自最佳；自己也播一次个人最佳
   lbSend({k:'lbhello',id:netState.id,r:netState.room,at:Date.now()});
   lbPublishBest();
@@ -2561,6 +2587,10 @@ function netPublish(){
 }
 /* ---------- 全服跑单速度榜：借现有中继/直连/本地通道广播个人最佳，耗时越短越靠前 ----------
    每人只保留自己最快一单，收到的所有玩家成绩按 t 升序取前十；localStorage 持久化。 */
+/* 历史成绩已统一成项目昵称样式；公共缓存里还留着旧版昵称的重播包，
+   收到时映射回新名再参与去重，否则会当成新玩家重新上榜。 */
+const LB_ALIAS={'海岸·快车':'海岸·旅者·Q8B','星港·回声':'星港·回声·M4X',
+ '海岸·新号':'橘色·气泡·T2V','元宝·试跑':'电波·快门·W9P','测试者·乙':'夜行·游隼·K3D'};
 const LB_KEY='nc_lb_v1',LB_PID_KEY='nc_pid',LB_PNAME_KEY='nc_pname',LB_MAX=120;
 /* 与服务端归档脚本对齐：身份 + 耗时。同名同耗时一律是重播包，
    但不同耗时可以一人多条 —— 绝不按人取最快。 */
@@ -2607,6 +2637,7 @@ function lbLoad(){
 }
 function lbHandle(d,silent,trusted){
   if(!d||d.k!=='score'||!d.id||d.id.length>32||(!trusted&&d.id===lbPid&&!silent))return false;
+  if(typeof d.n==='string'&&LB_ALIAS[d.n])d={...d,n:LB_ALIAS[d.n]};
   const t=+d.t;
   if(!isFinite(t)||t<0.5||t>900)return false;
   if(typeof d.n!=='string'||d.n.length>20)return false;
@@ -2848,8 +2879,13 @@ function renderRank(){
 /* 改名：测试者自己设唯一昵称，不再出现两个人同名分不清 */
 function lbRename(){
   const el=$('rankName');if(!el)return;
-  const v=String(el.value||'').trim().slice(0,20);
+  let v=String(el.value||'').trim().slice(0,20);
   if(!v){toast('昵称不能为空',1.6);return;}
+  // 统一成项目既定样式：中文名·中文名·3 位后缀
+  if(!/·[A-Z0-9]{3}$/.test(v)){
+    const suf=Math.random().toString(36).slice(2,5).toUpperCase();
+    v=(v.slice(0,16)+'·'+suf).slice(0,20);
+  }
   lbPname=v;
   try{localStorage.setItem(LB_PNAME_KEY,v);}catch(_){}
   toast('昵称已改为 '+v+' · 之后的成绩用新名字',2.4);
@@ -3400,7 +3436,17 @@ function netStatus(){
   $('bP2P').style.background=linked?'linear-gradient(145deg,rgba(126,240,255,.4),rgba(20,80,120,.2))':'';
 }
 function netTick(dt){
-  if(!started)return;
+  if(!started||!netState.on)return;
+  const nowR=Date.now();
+  // 离线自动重连：网络恢复后自己连回来，不再需要手动点按钮
+  if(netState.status==='offline'&&netRace.retryAt&&nowR>=netRace.retryAt){
+    netRace.retryAt=0;netState.ci=0;netState.status='connecting';netConnect();
+  }
+  // connecting 看门狗：竞速定时器若被后台节流/异常吞掉，强制重走整条链
+  if(netState.status==='connecting'&&netRace.since&&
+     nowR-netRace.since>(RACE_TIMEOUT+2000)*(Math.ceil(netState.chain.length/RACE_N)+1)){
+    ++netRace.token;closeWs();netState.ci=0;netConnect();
+  }
   const c=netState.chain[netState.ci];
   if(netState.status==='online'&&c){
     const pn=netState.peers.size;
@@ -3957,7 +4003,12 @@ window.NC_LBTICK=()=>lbTick();
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
 window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
-window.NC_NAME=()=>lbPname;   // 验收钩子，同样受统一规则约束
+window.NC_NAME=()=>lbPname;
+window.NC_NET=()=>({status:netState.status,kind:netState.kind,ci:netState.ci,
+  chain:netState.chain.length,ws:netState.ws?netState.ws.readyState:-1,
+  retryIn:Math.max(0,+(netRace.retryAt-Date.now()).toFixed(0)),backoff:netRace.backoff,
+  raceSince:netRace.since,token:netRace.token,raceN:RACE_N,timeout:RACE_TIMEOUT,
+  peers:netState.peers.size});   // 验收钩子，同样受统一规则约束
 window.NC_LBPUSH=o=>lbHandle(o,false);
 requestAnimationFrame(frame);
 }

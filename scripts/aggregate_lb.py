@@ -16,6 +16,13 @@ from concurrent.futures import ThreadPoolExecutor
 
 TOPIC = os.environ.get('LB_TOPIC', 'neoncoast-v3-lb')
 HOST = os.environ.get('LB_NTFY_HOST', 'https://ntfy.sh')
+# 旧版昵称 → 项目既定样式；公共主题缓存里仍有旧名重播包，不映射会重新入档
+ALIASES = {
+    '海岸·快车': '海岸·旅者·Q8B', '星港·回声': '星港·回声·M4X',
+    '海岸·新号': '橘色·气泡·T2V', '元宝·试跑': '电波·快门·W9P',
+    '测试者·乙': '夜行·游隼·K3D',
+}
+
 KEEP = 50          # 权威历史榜保留条数
 LIVE_KEEP = 60     # 同源桥镜像的近期缓存成绩条数
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'leaderboard.json')
@@ -119,7 +126,6 @@ def main():
     got = 0
     poll_ok, poll_lines = False, 0
     seen_msgs, rejected = 0, {}
-    samples = []
     cache = []           # 同源桥：缓存里的全部合法成绩（按时间倒序）
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
@@ -146,19 +152,17 @@ def main():
             except Exception:
                 rejected['bad_json'] = rejected.get('bad_json', 0) + 1
                 continue
+            if isinstance(d, dict) and isinstance(d.get('n'), str):
+                d['n'] = ALIASES.get(d['n'], d['n'])
             if not valid(d):
                 k = 'kind' if d.get('kind') != '计时赛' else 'invalid_fields'
                 rejected[k] = rejected.get(k, 0) + 1
-                if len(samples) < 3:
-                    samples.append({q: d.get(q) for q in ('id', 'n', 't', 'kind', 'at')})
                 continue
             cache.append(rec(d))
             if add(store, d):
                 got += 1
             else:
                 rejected['duplicate'] = rejected.get('duplicate', 0) + 1
-                if len(samples) < 3:
-                    samples.append({'dup': True, **{q: d.get(q) for q in ('id', 'n', 't', 'kind', 'at')}})
     except Exception as e:
         print('ntfy fetch skipped:', e)
 
@@ -188,7 +192,7 @@ def main():
     doc = {'updated': stamp, 'count': len(entries), 'entries': entries,
            'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
                          'poll_lines': poll_lines, 'score_msgs': seen_msgs, 'new_runs': got,
-                         'rejected': rejected, 'samples': samples,
+                         'rejected': rejected,
                          'at': now.strftime('%Y-%m-%d %H:%M:%S')},
            'bridge': {'at': now.strftime('%Y-%m-%d %H:%M:%S'),
                       'live_count': len(live), 'relay_ok': relay_ok, 'relay_total': len(relay)},
