@@ -1,16 +1,36 @@
 #!/usr/bin/env python3
-"""聚合全服跑单成绩 → 权威历史榜 leaderboard.json
+"""聚合全服跑单成绩 → 权威历史榜 leaderboard.json，并产出「同源桥」数据。
 
 数据源：ntfy.sh 公共主题 neoncoast-v3-lb 的缓存消息（前端每次完赛 POST 一份）。
 存档：本仓库 leaderboard.json，永久累积；每条完赛独立上榜（只去掉重播包），按耗时升序。
+
+同源桥（V4.1）：GitHub Actions 的出口与玩家手机不同，它能访问公共主题与公共中继。
+脚本把「近期缓存成绩」与「中继连通探测」一并写进同源 leaderboard.json，
+于是页面轮询 github.io 同源文件即可拿到全服近期成绩，不必跨域访问 ntfy.sh。
+这对国内移动网络 / 微信内置浏览器把 ntfy.sh 挡掉的情况尤其关键。
+
 运行：GitHub Actions 每 5 分钟一次，无新增成绩则不提交。
 """
-import json, urllib.request, datetime, os
+import json, urllib.request, datetime, os, socket, ssl, time
+from concurrent.futures import ThreadPoolExecutor
 
 TOPIC = os.environ.get('LB_TOPIC', 'neoncoast-v3-lb')
 HOST = os.environ.get('LB_NTFY_HOST', 'https://ntfy.sh')
-KEEP = 50
+KEEP = 50          # 权威历史榜保留条数
+LIVE_KEEP = 60     # 同源桥镜像的近期缓存成绩条数
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'leaderboard.json')
+
+# 与前端 MQTT_ENDPOINTS 逐一对应；服务端视角探测，用于剔除已经彻底死掉的节点
+RELAYS = [
+    {'label': 'EMQX 443', 'url': 'wss://broker.emqx.io:443/mqtt', 'host': 'broker.emqx.io', 'port': 443},
+    {'label': 'EMQX 中国 8084', 'url': 'wss://broker-cn.emqx.io:8084/mqtt', 'host': 'broker-cn.emqx.io', 'port': 8084},
+    {'label': 'EMQX 中国 443', 'url': 'wss://broker-cn.emqx.io:443/mqtt', 'host': 'broker-cn.emqx.io', 'port': 443},
+    {'label': 'EMQX 8084', 'url': 'wss://broker.emqx.io:8084/mqtt', 'host': 'broker.emqx.io', 'port': 8084},
+    {'label': 'Eclipse 443', 'url': 'wss://mqtt.eclipseprojects.io:443/mqtt', 'host': 'mqtt.eclipseprojects.io', 'port': 443},
+    {'label': 'Mosquitto 8081', 'url': 'wss://test.mosquitto.org:8081/', 'host': 'test.mosquitto.org', 'port': 8081},
+    {'label': 'HiveMQ 8884', 'url': 'wss://broker.hivemq.com:8884/mqtt', 'host': 'broker.hivemq.com', 'port': 8884},
+    {'label': 'ntfy 443', 'url': 'https://ntfy.sh', 'http': True},
+]
 
 
 def valid(d):
@@ -43,20 +63,47 @@ def rec(d):
             'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
 
 
+def bucket(o):
+    """10 分钟时间桶：允许同一个人在不同时间跑出完全相同的耗时（一人多条）。"""
+    return int((o.get('at') or 0) // 600000)
+
+
 def add(store, d):
-    """每条完赛是独立记录；只去掉同一条成绩的重复包（同名+同耗时+同身份）。"""
     o = rec(d) if d.get('k') == 'score' else None
     if o is None:
         return False
-    key = (o['id'], o['t'])
+    key = (o['id'], o['t'], bucket(o))
     if key in store:
         return False
-    # 旧版随机身份把同一次完赛以不同 id 反复入档 → 同名同耗时视为重复，保留最早一条
-    for (i, t), x in store.items():
-        if t == o['t'] and x['n'] == o['n']:
+    # 旧版随机身份把同一次完赛以不同 id 反复入档：同名 + 同耗时 + 时间接近视为重播
+    for x in store.values():
+        if x['n'] == o['n'] and x['t'] == o['t'] and \
+           abs((x.get('at') or 0) - (o.get('at') or 0)) < 600000:
             return False
     store[key] = o
     return True
+
+
+def probe_one(r):
+    t0 = time.time()
+    out = {'label': r['label'], 'url': r['url'], 'ok': False, 'ms': 0}
+    try:
+        if r.get('http'):
+            req = urllib.request.Request(r['url'] + '/v1/health', headers={'User-Agent': 'neon-coast-lb/1.0'})
+            with urllib.request.urlopen(req, timeout=2.5) as resp:
+                out['ok'] = resp.status == 200
+                out['code'] = resp.status
+        else:
+            with socket.create_connection((r['host'], r['port']), timeout=2.5) as s:
+                ctx = ssl.create_default_context()
+                with ctx.wrap_socket(s, server_hostname=r['host']) as ts:
+                    out['ok'] = True
+                    out['tls'] = ts.version()
+        out['ms'] = int((time.time() - t0) * 1000)
+    except Exception as e:
+        out['ms'] = int((time.time() - t0) * 1000)
+        out['err'] = type(e).__name__
+    return out
 
 
 def main():
@@ -76,6 +123,8 @@ def main():
     got = 0
     poll_ok, poll_lines = False, 0
     seen_msgs, rejected = 0, {}
+    samples = []
+    cache = []           # 同源桥：缓存里的全部合法成绩（按时间倒序）
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
         with urllib.request.urlopen(req, timeout=25) as r:
@@ -104,33 +153,72 @@ def main():
             if not valid(d):
                 k = 'kind' if d.get('kind') != '计时赛' else 'invalid_fields'
                 rejected[k] = rejected.get(k, 0) + 1
+                if len(samples) < 3:
+                    samples.append({q: d.get(q) for q in ('id', 'n', 't', 'kind', 'at')})
                 continue
+            cache.append(rec(d))
             if add(store, d):
                 got += 1
             else:
                 rejected['duplicate'] = rejected.get('duplicate', 0) + 1
+                if len(samples) < 3:
+                    samples.append({'dup': True, **{q: d.get(q) for q in ('id', 'n', 't', 'kind', 'at')}})
     except Exception as e:
         print('ntfy fetch skipped:', e)
 
+    # 服务端视角的中继连通探测：用于剔除死节点；不代表玩家手机网络可达
+    try:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            relay = list(ex.map(probe_one, RELAYS))
+    except Exception as e:
+        print('relay probe skipped:', e)
+        relay = []
+    relay_ok = sum(1 for r in relay if r['ok'])
+
+    cache.sort(key=lambda o: o.get('at') or 0, reverse=True)
+    live = cache[:LIVE_KEEP]
+
     entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
-    doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries,
+    stamp = now.strftime('%Y-%m-%d %H:%M')
+    doc = {'updated': stamp, 'count': len(entries), 'entries': entries,
            'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
                          'poll_lines': poll_lines, 'score_msgs': seen_msgs, 'new_runs': got,
-                         'rejected': rejected,
-                         'at': now.strftime('%Y-%m-%d %H:%M:%S')}}
+                         'rejected': rejected, 'samples': samples,
+                         'at': now.strftime('%Y-%m-%d %H:%M:%S')},
+           'bridge': {'at': now.strftime('%Y-%m-%d %H:%M:%S'),
+                      'live_count': len(live), 'relay_ok': relay_ok, 'relay_total': len(relay)},
+           'live': live, 'relay': relay}
     text = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
     old = ''
     if os.path.exists(OUT):
         with open(OUT, encoding='utf-8') as f:
             old = f.read()
+    # 只在实质内容变化时提交：否则 5 分钟一次的心跳时间戳会产生 288 次/天推送，
+    # 每次都触发 Pages 重新构建，既吵又可能撞上速率限制。
+    def sig(x):
+        a = x.get('archivist') or {}
+        # relay 只比 label/url/ok：探测耗时 ms 每次都会抖动，不能算实质变化
+        relay = [{k: r.get(k) for k in ('label', 'url', 'ok')} for r in (x.get('relay') or [])]
+        return json.dumps({'entries': x.get('entries'), 'live': x.get('live'),
+                           'relay': relay, 'count': x.get('count'),
+                           'poll_ok': a.get('poll_ok'), 'score_msgs': a.get('score_msgs'),
+                           'rejected': a.get('rejected')},
+                          ensure_ascii=False, sort_keys=True)
+    try:
+        if sig(json.loads(old)) == sig(doc):
+            print('no material change, skip commit')
+            return
+    except Exception:
+        pass
     if text == old:
         print('no change, skip commit')
         return
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(text)
     print('updated entries:', len(entries), 'new runs:', got,
-          'ntfy poll ok:', poll_ok, 'lines:', poll_lines)
+          'ntfy poll ok:', poll_ok, 'lines:', poll_lines,
+          'bridge live:', len(live), 'relay ok:', relay_ok, '/', len(relay))
     for e in entries[:10]:
         print(' ', e['n'], e['t'], e['kind'])
 

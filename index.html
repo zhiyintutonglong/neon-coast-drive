@@ -2106,6 +2106,9 @@ const mqEnc=new TextEncoder(),mqDec=new TextDecoder();
 const netState={on:true,ws:null,ci:0,room:1,id:'',name:'',status:'connecting',kind:'',
  peers:new Map(),ghosts:[],buf:new Uint8Array(0),chain:[],lastPub:-9,lastPing:0,lastStat:-9};
 const p2p={pc:null,dc:[],role:null,lastPub:-9};
+/* 同源桥：GitHub Actions 从服务端出口探测中继、镜像公共主题成绩，
+   写进 leaderboard.json 的 relay/live 字段；页面只读 github.io 同源即可拿到。 */
+const bridgeState={relay:[],at:'',ok:0,total:0,live:0,scoreMsgs:0};
 // 「一人发码、另一人输入即连」：用当前在线中继做 SDP 信令，握手后仍是 P2P 直连
 const SIG_TOPIC='neoncoast/v3/sig';
 // 同源多标签零服务器通道：同一浏览器/同一设备开两个页面即可真联机，不依赖任何中继
@@ -2177,9 +2180,15 @@ function buildChain(){
   const c=[];
   if(CUSTOM_MQTT)c.push({k:'mqtt',url:CUSTOM_MQTT,label:'自建/局域网'});
   for(const u of MQTT_ENDPOINTS)c.push({k:'mqtt',url:u,label:u.split('/')[2]});
-  c.push({k:'ntfy',topic:ntfyTopic(),label:'ntfy(443)'});
+  c.push({k:'ntfy',topic:ntfyTopic(),label:'ntfy(443)',url:NTFY_BASE});
   if(NTFY_BASE!=='https://ntfy.sh'){
     const i=c.findIndex(q=>q.k==='ntfy');if(i>0)c.unshift(c.splice(i,1)[0]);
+  }
+  // 服务端探测判定不可达的节点降权到末尾（仍保留：GitHub 出口被限不等于手机被限）
+  if(!CUSTOM_MQTT&&bridgeState.relay.length){
+    const dead=new Set(bridgeState.relay.filter(r=>!r.ok).map(r=>r.url||r.label));
+    const good=c.filter(q=>!dead.has(q.url||q.label)),bad=c.filter(q=>dead.has(q.url||q.label));
+    c.length=0;c.push(...good,...bad);
   }
   // 上次成功连上的节点提到最前，二次打开几乎零等待；用户手填的自建节点必须保持第一
   if(LAST_OK&&!CUSTOM_MQTT&&NTFY_BASE==='https://ntfy.sh'){
@@ -2203,7 +2212,9 @@ function closeWs(){
 const RACE_N=3,RACE_TIMEOUT=2700;
 const netRace={token:0,winMs:0,retried:null,batch:[]};
 function netOffline(){
-  netState.ci=Math.max(0,netState.chain.length-1);
+  // 用到手的服务端探测结果重排候选，下次重连优先试活着的节点
+  if(bridgeState.relay.length){buildChain();netState.ci=0;}
+  else netState.ci=Math.max(0,netState.chain.length-1);
   netState.status='offline';netState.kind='offline';netStatus();
   toast('公共联机节点不可达 · 可点「直连」用邀请链接 P2P',3);
 }
@@ -2539,12 +2550,15 @@ function netPublish(){
 /* ---------- 全服跑单速度榜：借现有中继/直连/本地通道广播个人最佳，耗时越短越靠前 ----------
    每人只保留自己最快一单，收到的所有玩家成绩按 t 升序取前十；localStorage 持久化。 */
 const LB_KEY='nc_lb_v1',LB_PID_KEY='nc_pid',LB_PNAME_KEY='nc_pname',LB_MAX=120;
-const lbKey=o=>o.id+'|'+(+o.t).toFixed(1);
+/* 与服务端归档脚本对齐：身份 + 耗时 + 10 分钟时间桶，
+   既挡住重播包，又允许同一个人跑出多条（含两次相同耗时） */
+const lbBucket=o=>Math.floor((o.at||0)/600000);
+const lbKey=o=>o.id+'|'+(+o.t).toFixed(1)+'|'+lbBucket(o);
 /* 真·联网历史榜：仓库 leaderboard.json 是权威存档（GitHub Actions 定时聚合），
    同源读取不受公共中继可达性影响；成绩上报到 ntfy 专用主题供 Actions 收进历史。 */
 const LB_ARCHIVE='./leaderboard.json',LB_NTFY_TOPIC='neoncoast-v3-lb';
 const LB_NTFY_HOST=(new URLSearchParams(location.search).get('lbntfy')||'https://ntfy.sh').replace(/\/$/,'');
-const lbMeta={updated:'',lastSync:0,lastPoll:0,synced:0,live:0,at:0,polls:0,arch:null};
+const lbMeta={updated:'',lastSync:0,lastPoll:0,synced:0,live:0,at:0,polls:0,arch:null,failStreak:0};
 const lbState={map:new Map(),lastPub:0,lastReply:new Map(),dirty:false};
 /* 榜单身份必须跨刷新稳定，否则每次打开都算「新玩家」，一人会占多行且自己不再高亮。
    与 netState.id 分开：同一浏览器开两个标签仍要不同网络 id 才能互相看见。 */
@@ -2593,13 +2607,15 @@ function lbHandle(d,silent,trusted){
   // 规则对所有玩家一致：只有计时赛 9 门完赛进榜，网约车/逃亡一律不记
   if(d.kind!=='计时赛')return false;
   const kind='计时赛';
-  const nt=+t.toFixed(1),rid=d.id+'|'+nt.toFixed(1);
+  const at=(typeof d.at==='number'&&isFinite(d.at))?d.at:Date.now();
+  const nt=+t.toFixed(1),rid=lbKey({id:d.id,t:nt,at});
   /* 每条完赛是独立记录，一个人可以有很多条，按耗时升序排 TOP 10。
      只去掉「同一条成绩被重播」：旧版随机身份把同一次完赛以不同 id 反复入档，
      表现为同名 + 同耗时；不同耗时一律保留，绝不按人取最快。 */
   if(lbState.map.has(rid))return false;
   let dupKey=null;
-  for(const [k,o] of lbState.map)if(o.n===d.n&&o.t===nt){dupKey=k;break;}
+  for(const [k,o] of lbState.map)
+    if(o.n===d.n&&o.t===nt&&Math.abs((o.at||0)-at)<600000){dupKey=k;break;}
   const flush=()=>{lbState.dirty=true;
     if(!silent){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}};
   if(dupKey!==null){
@@ -2607,11 +2623,11 @@ function lbHandle(d,silent,trusted){
     if(d.id===lbPid&&!dupKey.startsWith(lbPid+'|')){
       const keep=lbState.map.get(dupKey);
       lbState.map.delete(dupKey);
-      lbState.map.set(lbPid+'|'+nt.toFixed(1),{...keep,id:lbPid});
+      lbState.map.set(lbKey({id:lbPid,t:nt,at:keep.at}),{...keep,id:lbPid});
       flush();}
     return false;
   }
-  lbState.map.set(rid,{id:d.id,n:d.n,t:nt,kind,at:d.at||Date.now()});
+  lbState.map.set(rid,{id:d.id,n:d.n,t:nt,kind,at});
   if(lbState.map.size>LB_MAX){
     const arr=lbTop(lbState.map.size);
     lbState.map.clear();for(const o of arr.slice(0,LB_MAX))lbState.map.set(lbKey(o),o);
@@ -2654,7 +2670,7 @@ function lbHosts(){
   return [...new Set(a)];
 }
 function lbPost(host,rec){
-  const s=JSON.stringify({k:'score',...rec,at:Date.now(),r:netState.room});
+  const s=JSON.stringify({k:'score',...rec,at:rec.at||Date.now(),r:netState.room});
   return fetch(host+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
     headers:{'Content-Type':'text/plain'}}).then(r=>r.ok);
 }
@@ -2666,7 +2682,7 @@ function lbArchive(rec){
     else lbMeta2.fail++;
   }).catch(()=>{lbMeta2.fail++;});
   // 保守入队：稍后由心跳核对并补发，成功上报会自动从队列移除
-  lbQueue.push({id:rec.id,n:rec.n,t:rec.t,kind:rec.kind});lbQueueSave();
+  lbQueue.push({id:rec.id,n:rec.n,t:rec.t,kind:rec.kind,at:rec.at||Date.now()});lbQueueSave();
   setTimeout(()=>lbRetryQueue(),1600);
 }
 function lbRetryQueue(){
@@ -2682,7 +2698,7 @@ function lbRetryQueue(){
 /* 全服同步心跳：10s 驱动，缓存 20s、面板打开 8s、同源存档 30s。
    旧版 setInterval(60s) 与 lbSync 内 60s 节流边界竞争，定时器抖动几毫秒就被
    return，实际常常 120s 才拉一次 —— 这就是「说好一分钟一更新却不动」的根因。 */
-const LB_TICK=5000,LB_POLL_MS=20000,LB_POLL_OPEN=8000,LB_ARCHIVE_MS=15000;
+const LB_TICK=5000,LB_POLL_MS=20000,LB_POLL_OPEN=8000,LB_ARCHIVE_MS=10000;
 function lbSync(force){
   const now=Date.now();
   if(!force&&now-lbMeta.lastSync<LB_ARCHIVE_MS)return;
@@ -2692,6 +2708,15 @@ function lbSync(force){
     if(!d||!Array.isArray(d.entries))return;
     let added=0;
     for(const e of d.entries)if(lbHandle({k:'score',...e},false,true))added++;
+    // 同源桥：Actions 镜像的公共主题近期成绩，手机即使访问不了 ntfy.sh 也能拿到全服榜
+    if(Array.isArray(d.live))for(const e of d.live)if(lbHandle({k:'score',...e},true,true))added++;
+    if(Array.isArray(d.relay)){
+      bridgeState.relay=d.relay;
+      bridgeState.ok=d.relay.filter(r=>r.ok).length;bridgeState.total=d.relay.length;
+    }
+    const b=d.bridge||{};
+    bridgeState.at=b.at||'';bridgeState.live=b.live_count||(d.live||[]).length;
+    bridgeState.scoreMsgs=(d.archivist||{}).score_msgs||0;
     lbMeta.updated=d.updated||'';lbMeta.synced=d.entries.length;lbMeta.at=Date.now();
     lbMeta.arch=d.archivist||null;
     if(added)lbPersist();
@@ -2701,7 +2726,8 @@ function lbSync(force){
 function lbTick(){
   if(!started)return;
   const now=Date.now(),open=$('rankPanel').classList.contains('show');
-  const gap=open?LB_POLL_OPEN:LB_POLL_MS;
+  const backoff=Math.min(60000,Math.pow(2,Math.min(lbMeta.failStreak,3))*LB_POLL_MS);
+  const gap=open?Math.min(backoff,30000):backoff;
   if(now-(lbMeta.lastPoll||0)>=gap)lbPollLive(true);
   if(now-(lbMeta.lastSync||0)>=LB_ARCHIVE_MS)lbSync(false);
   lbRetryQueue();
@@ -2726,10 +2752,10 @@ function lbPollLive(fromTick){
           n++;if(lbHandle(d,false))added++;
         }catch(_){}
       }
-      lbMeta.live=n;lbMeta.at=Date.now();lbMeta.polls++;
+      lbMeta.live=n;lbMeta.at=Date.now();lbMeta.polls++;lbMeta.failStreak=0;
       if(added)lbPersist();
       if($('rankPanel').classList.contains('show'))renderRank();
-    }).catch(()=>{lbPolling=false;lbMeta.at=Date.now();});
+    }).catch(()=>{lbPolling=false;lbMeta.at=Date.now();lbMeta.failStreak++;});
 }
 function lbPublishBest(){
   const mine=lbMine();if(!mine.length)return;
@@ -2764,9 +2790,11 @@ function renderRank(){
     (lbMeta.updated?'存档更新 '+lbMeta.updated+' · '+lbMeta.synced+' 条':'正在同步服务端历史…')+
     (lbMeta.live?' · 近期上报 '+lbMeta.live+' 条':'')+
     (lbMeta.at?' · 最近同步 '+new Date(lbMeta.at).toLocaleTimeString('zh-CN',{hour12:false}):'')+
-    ' · 每 8 秒自动刷新（打开面板时）'+
+    ' · 每 8 秒刷新（面板打开时） / 同源桥 10 秒'+
     (lbMeta.arch?'。自动归档 '+(lbMeta.arch.poll_ok?'正常':'异常')+
-      ' · '+lbMeta.arch.at.slice(11)+' 拉取缓存 '+lbMeta.arch.poll_lines+' 条 / 新增 '+lbMeta.arch.new_runs+' 单':'')+'。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
+      ' · '+lbMeta.arch.at.slice(11)+' 拉取缓存 '+lbMeta.arch.poll_lines+' 条 / 新增 '+lbMeta.arch.new_runs+' 单':'')+
+    (bridgeState.at?'。同源桥 '+bridgeState.at.slice(11)+' 镜像 '+bridgeState.live+' 条近况 · 服务端中继 '+bridgeState.ok+'/'+bridgeState.total+' 可达(每 5 分钟归档)':'')+
+    '。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
   $('rankEmpty').style.display=list.length?'none':'block';
   box.innerHTML='';
   list.forEach((o,i)=>{
@@ -3399,10 +3427,12 @@ function netInfoRender(){
   h+='<div class="nSec">候选节点（成功/失败/握手）</div>';
   netState.chain.forEach((q,i)=>{
     const g=healthGet(q),cur=i===netState.ci;
+    const sv=bridgeState.relay.find(r=>(r.url||r.label)===(q.url||q.label));
     h+='<div class="nCand'+(cur?' cur':'')+'"><span>'+(cur?'● ':'')+q.label+'</span>'+
-      '<em>'+g.ok+'/'+g.fail+' · '+(g.ms||0)+'ms</em>'+
+      '<em>'+g.ok+'/'+g.fail+' · '+(g.ms||0)+'ms'+(sv?(sv.ok?' · 服务端✓':' · 服务端✕'):'')+'</em>'+
       '<span class="nBtn" data-go="'+i+'">切换</span></div>';
   });
+  if(bridgeState.at)h+='<div class="nSec">同源归档桥 '+bridgeState.ok+'/'+bridgeState.total+' 节点可达 · '+bridgeState.at.slice(11)+'</div>';
   const gl='https://github.com/zhiyintutonglong/neon-coast-drive/new/main?filename=.github%2Fworkflows%2Fleaderboard.yml&value='+encodeURIComponent(LB_WORKFLOW_YML);
   h+='<a class="nBtn" style="display:block;text-align:center;padding:9px;margin:8px 0;color:#ffd45e;text-decoration:none" href="'+gl+'" target="_blank" rel="noopener">启用全服自动归档（GitHub 一键提交）</a>';
   h+='<div id="netNote">公共中继只负责交换位置与短码握手；WebRTC 连上后玩家浏览器直连，无需自建服务器。节点全不可达时可用「直连」邀请链接或「邀人」复制房间链接；点上方按钮在 GitHub 提交预填好的 workflow 后，成绩由 Actions 每 5 分钟永久归档。</div>';
@@ -3733,7 +3763,7 @@ window.NC_CARPOS=i=>traffic[i]&&!traffic[i].dead?traffic[i].p.toArray():null;
 window.NC_GRAB=i=>enterCar(i);
 window.NC_PEER=(x,z,n,y)=>netPeer({i:'test_'+(n||'p'),n:n||'测试车手',x,z,y:y||0,v:10,c:0});
 window.NC_NETROOM=r=>{netState.room=r;buildChain();netState.ci=0;netStatus();return netState.room;};
-window.NC_CHAIN=()=>netState.chain.map((c,i)=>({i,k:c.k,label:c.label}));
+window.NC_CHAIN=()=>netState.chain.map((c,i)=>({i,k:c.k,label:c.label,url:c.url||''}));
 window.NC_GO=i=>{netState.ci=i;netConnect();return netState.ci;};
 window.NC_P2P_HOST=()=>p2pHost();
 window.NC_P2P_JOIN=c=>p2pJoin(c);
