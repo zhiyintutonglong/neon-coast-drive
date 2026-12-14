@@ -1,7 +1,14 @@
 {
-  "updated": "2026-12-14 20:29",
-  "count": 4,
+  "updated": "2026-12-14 21:07",
+  "count": 5,
   "entries": [
+    {
+      "id": "legacy_friend809",
+      "n": "海岸·快车",
+      "t": 80.9,
+      "kind": "计时赛",
+      "at": 1797253646716
+    },
     {
       "id": "legacy_starport",
       "n": "星港·回声",
