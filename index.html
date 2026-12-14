@@ -262,7 +262,7 @@ body.ultra #stars b.on{text-shadow:0 0 8px rgba(255,215,110,1),0 0 20px rgba(255
   </div>
   <div id="rankPanel" class="glass">
     <div id="rankHead"><div id="rankTitle">跑单速度榜 · TOP 10</div><div id="rankClose" class="btn">✕ 关闭</div></div>
-    <div id="rankNote">全服玩家最快完赛/送达记录 · 耗时越短越靠前 · 每人只取最佳一单</div>
+    <div id="rankNote">全服玩家计时赛 9 门完赛记录 · 耗时越短越靠前 · 每人只取最佳一单</div>
     <div id="rankList"></div>
     <div id="rankEmpty">还没有成绩 · 跑一单计时赛或网约车就能上榜</div>
   </div>
@@ -1100,10 +1100,9 @@ function updateJob(dt){
         marker.position.copy(job.dest);setMarkerColor(0x63ffa0);
         toast('乘客上车 · 送达绿色光圈',2.4);beep(760,0.16);
       }else{
-        const fee=Math.round(100+job.time*4),elapsed=(Date.now()-(job.startMs||Date.now()))/1000;
+        const fee=Math.round(100+job.time*4);
         cash+=fee;beep(980,0.24);
-        submitScore(elapsed,'网约车');
-        startJob('taxi');toast('送达! +$'+fee,2.4);
+        startJob('taxi');toast('送达! +$'+fee+'（计时赛才计榜）',2.4);
       }
     }
   }else if(job.type==='escape'){
@@ -2378,7 +2377,9 @@ function lbHandle(d,silent,trusted){
   if(!isFinite(t)||t<0.5||t>900)return false;
   if(typeof d.n!=='string'||d.n.length>20)return false;
   if(!trusted&&typeof d.at==='number'&&(d.at>Date.now()+60000||Date.now()-d.at>30*86400000))return false;
-  const kind=(d.kind==='计时赛'||d.kind==='网约车')?d.kind:'跑单';
+  // 规则对所有玩家一致：只有计时赛 9 门完赛进榜，网约车/逃亡一律不记
+  if(d.kind!=='计时赛')return false;
+  const kind='计时赛';
   const old=lbState.map.get(d.id);
   if(old&&old.t<=t)return false;
   lbState.map.set(d.id,{id:d.id,n:d.n,t:+t.toFixed(1),kind,at:d.at||Date.now()});
@@ -2453,6 +2454,7 @@ function lbReply(to){
   lbPublishBest();
 }
 function submitScore(t,kind){
+  if(kind!=='计时赛')return;   // 只有 9 门计时赛算数
   t=+t.toFixed(1);
   if(!isFinite(t)||t<0.5||t>900)return;
   const old=lbState.map.get(lbPid);
@@ -2465,7 +2467,7 @@ function submitScore(t,kind){
 }
 function renderRank(){
   const list=lbTop(10),box=$('rankList');
-  $('rankNote').textContent='联网历史榜 · 全服玩家最快完赛/送达，耗时越短越靠前，每人只取最佳一单。'+
+  $('rankNote').textContent='联网历史榜 · 全服玩家计时赛 9 门完赛记录，耗时越短越靠前，每人只取最佳一单。'+
     (lbMeta.updated?'存档更新 '+lbMeta.updated+' · '+lbMeta.synced+' 条':'正在同步服务端历史…')+
     (lbMeta.live?' · 近期上报 '+lbMeta.live+' 条':'')+'。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
   $('rankEmpty').style.display=list.length?'none':'block';
@@ -3490,7 +3492,7 @@ window.NC_LBSYNC=()=>{lbSync(true);lbPollLive();return lbMeta;};
 window.NC_LBMETA=()=>({...lbMeta,size:lbState.map.size});
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
-window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
+window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');   // 验收钩子，同样受统一规则约束
 window.NC_LBPUSH=o=>lbHandle(o,false);
 requestAnimationFrame(frame);
 }

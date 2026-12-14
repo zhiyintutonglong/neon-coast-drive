@@ -23,8 +23,8 @@ Default room is a shared 20-minute public slice; a lobby topic broadcasts occupa
 ## Dynamic traffic density
 28 cars / 72 pedestrians normally; rush hours 07-09 and 17-19 raise to 40 / 100; while a job is active the road clears to 22 / 60 (job takes priority, rush-hour boost disabled). Tap the mission bar to see the current density.
 
-## Global leaderboard (server-side history)
-`leaderboard.json` in this repo is the authoritative history, aggregated every 5 minutes by GitHub Actions from the ntfy.sh topic `neoncoast-v3-lb`. Every completed run is POSTed to that topic; the workflow merges it with the existing archive, keeps one best time per player, sorts ascending, and commits only on change. The page reads this file same-origin, so the TOP 10 is visible even when no other player is online. Score identity (`nc_pid`) is persisted in localStorage. Use `?lbntfy=` to point the archive topic at a self-hosted ntfy relay.
+## Global leaderboard (server-side history, RACE ONLY)
+`leaderboard.json` in this repo is the authoritative history, aggregated every 5 minutes by GitHub Actions from the ntfy.sh topic `neoncoast-v3-lb`. **Only the 9-gate time trial counts** — taxi deliveries, escape missions and any other `kind` are rejected at every ingress (local submit, peer broadcast, archive file, ntfy cache poll, aggregator script), identically for all players. Every completed time trial is POSTed to that topic; the workflow merges it with the existing archive, keeps one best time per player, sorts ascending, and commits only on change. The page reads this file same-origin, so the TOP 10 is visible even when no other player is online. Score identity (`nc_pid`) is persisted in localStorage. Use `?lbntfy=` to point the archive topic at a self-hosted ntfy relay.
 
 Fastest completed runs across all players (not room-scoped), sorted by completion time ascending, one best time per player. Scores propagate over MQTT lobby topic, ntfy, WebRTC DataChannel and BroadcastChannel, and are cached in localStorage. Tap the mission bar to open the TOP 10 panel.
 

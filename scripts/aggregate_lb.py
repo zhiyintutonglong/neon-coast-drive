@@ -16,6 +16,8 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 def valid(d):
     if not isinstance(d, dict) or d.get('k') != 'score':
         return False
+    if d.get('kind') != '计时赛':   # 规则对所有玩家一致：只收 9 门计时赛完赛
+        return False
     i, n, t = d.get('id'), d.get('n'), d.get('t')
     if not isinstance(i, str) or not (0 < len(i) <= 32):
         return False
@@ -37,7 +39,7 @@ def valid(d):
 
 def rec(d):
     return {'id': d['id'], 'n': d['n'], 't': round(float(d['t']), 1),
-            'kind': d.get('kind') if d.get('kind') in ('计时赛', '网约车') else '跑单',
+            'kind': '计时赛',
             'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
 
 
