@@ -141,6 +141,8 @@ def broadcast_ntfy(topic, body):
         elif v.get('subs') and any(matches(f,mt) for f in v['subs']):
             send_frame(x, mqtt_pub_raw(mt, body), 2)
 
+ntfy_cache=[]   # 模拟 ntfy.sh 的消息缓存：供 Actions 聚合脚本 poll 拉取
+
 def http_response(c, code=200, body=b'', ctype='text/plain', extra=''):
     c.sendall(('HTTP/1.1 %d OK\r\nContent-Type: %s\r\nContent-Length: %d\r\n'
                'Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, GET, OPTIONS\r\n'
@@ -167,8 +169,16 @@ def handle(c):
                 topic = path.lstrip('/')
                 # ntfy 发布：同时推给 ntfy 订阅者与兼容的 MQTT 订阅者
                 broadcast_ntfy(topic, body)
+                with lock:
+                    ntfy_cache.append({'topic':topic,'message':body.decode('utf-8','replace')})
+                    if len(ntfy_cache)>5000: ntfy_cache.pop(0)
                 log('POST', topic, len(body), body[:110].decode('utf-8','replace'))
                 http_response(c, 200, b'OK')
+            elif method == 'GET' and '/json' in path:
+                topic = path.split('/json')[0].lstrip('/')
+                with lock: items = [x for x in ntfy_cache if x['topic'] == topic]
+                out = ''.join(json.dumps(x, ensure_ascii=False)+'\n' for x in items)
+                http_response(c, 200, out.encode('utf-8'), 'application/x-ndjson')
             else:
                 http_response(c, 200, b'NEON COAST relay OK. Use ?mqtt= or ?ntfy=\n')
             return

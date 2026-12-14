@@ -2328,6 +2328,11 @@ function netPublish(){
 /* ---------- 全服跑单速度榜：借现有中继/直连/本地通道广播个人最佳，耗时越短越靠前 ----------
    每人只保留自己最快一单，收到的所有玩家成绩按 t 升序取前十；localStorage 持久化。 */
 const LB_KEY='nc_lb_v1',LB_PID_KEY='nc_pid',LB_PNAME_KEY='nc_pname',LB_MAX=60;
+/* 真·联网历史榜：仓库 leaderboard.json 是权威存档（GitHub Actions 定时聚合），
+   同源读取不受公共中继可达性影响；成绩上报到 ntfy 专用主题供 Actions 收进历史。 */
+const LB_ARCHIVE='./leaderboard.json',LB_NTFY_TOPIC='neoncoast-v3-lb';
+const LB_NTFY_HOST=(new URLSearchParams(location.search).get('lbntfy')||'https://ntfy.sh').replace(/\/$/,'');
+const lbMeta={updated:'',lastSync:0,synced:0,live:0};
 const lbState={map:new Map(),lastPub:0,lastReply:new Map(),dirty:false};
 /* 榜单身份必须跨刷新稳定，否则每次打开都算「新玩家」，一人会占多行且自己不再高亮。
    与 netState.id 分开：同一浏览器开两个标签仍要不同网络 id 才能互相看见。 */
@@ -2338,11 +2343,9 @@ const lbPid=(()=>{
     try{localStorage.setItem(LB_PID_KEY,p);}catch(_){}
   }return p;
 })();
-const lbPname=(()=>{
+let lbPname=(()=>{
   let n=null;try{n=localStorage.getItem(LB_PNAME_KEY);}catch(_){}
-  if(!n||n.length>20){n=String(netState.name||'车手').slice(0,20);
-    try{localStorage.setItem(LB_PNAME_KEY,n);}catch(_){}}
-  return n;
+  return (n&&n.length<=20)?n:String(netState.name||'车手').slice(0,20);
 })();
 function lbPersist(){
   try{localStorage.setItem(LB_KEY,JSON.stringify(lbTop(50)));}catch(_){}
@@ -2351,15 +2354,30 @@ function lbLoad(){
   try{
     const a=JSON.parse(localStorage.getItem(LB_KEY)||'[]');
     // 持久化的是精简记录（无 k 字段），加载时补上，否则会被 lbHandle 的类型校验全部丢掉
-    if(Array.isArray(a))for(const d of a)lbHandle({k:'score',...d},true);
+    if(Array.isArray(a)){
+      // 旧版（V3.7 及之前）每次刷新随机身份：若本机还没有稳定昵称却有历史成绩，
+      // 认领最快那条的名字作为本玩家昵称，并把同昵称成绩迁到稳定 id。仅本机生效，
+      // 不会让其他新玩家把服务端 legacy 条误认成自己。
+      if(a.length&&!lbBest()){
+        const best=Math.min(...a.filter(d=>d&&+d.t>0).map(d=>+d.t));
+        const mine=a.find(d=>d&&+d.t===best);
+        if(mine&&mine.n){lbPname=String(mine.n).slice(0,20);
+          try{localStorage.setItem(LB_PNAME_KEY,lbPname);}catch(_){}}
+      }
+      for(const d of a){
+        if(d&&d.n===lbPname&&d.id!==lbPid&&+d.t>0)lbHandle({k:'score',...d,id:lbPid},true,true);
+        lbHandle({k:'score',...d},true,true);
+      }
+    }
+    try{if(!localStorage.getItem(LB_PNAME_KEY))localStorage.setItem(LB_PNAME_KEY,lbPname);}catch(_){}
   }catch(_){}
 }
-function lbHandle(d,silent){
-  if(!d||d.k!=='score'||!d.id||d.id.length>32||d.id===lbPid&&!silent)return false;
+function lbHandle(d,silent,trusted){
+  if(!d||d.k!=='score'||!d.id||d.id.length>32||(!trusted&&d.id===lbPid&&!silent))return false;
   const t=+d.t;
   if(!isFinite(t)||t<0.5||t>900)return false;
   if(typeof d.n!=='string'||d.n.length>20)return false;
-  if(typeof d.at==='number'&&(d.at>Date.now()+60000||Date.now()-d.at>30*86400000))return false;
+  if(!trusted&&typeof d.at==='number'&&(d.at>Date.now()+60000||Date.now()-d.at>30*86400000))return false;
   const kind=(d.kind==='计时赛'||d.kind==='网约车')?d.kind:'跑单';
   const old=lbState.map.get(d.id);
   if(old&&old.t<=t)return false;
@@ -2385,6 +2403,41 @@ function lbSend(rec){
   }
   for(const d of p2p.dc)if(d.readyState==='open'){try{d.send(s);}catch(_){}}
   if(bcState.ch){try{bcState.ch.postMessage(JSON.parse(s));}catch(_){}}
+  // 无论当前走 MQTT / ntfy / P2P 哪条路，都额外写一份到历史归档主题。
+  // 用 text/plain 简单请求避免 CORS 预检；ntfy 公共主题默认缓存消息供 Actions 拉取。
+  try{fetch(LB_NTFY_HOST+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
+    headers:{'Content-Type':'text/plain'}}).catch(()=>{});}catch(_){}
+}
+/* 从同源权威存档拉全服历史（不受在线玩家是否互播影响） */
+function lbSync(force){
+  const now=Date.now();
+  if(!force&&now-lbMeta.lastSync<60000)return;
+  lbMeta.lastSync=now;lbPollLive();
+  fetch(LB_ARCHIVE+'?t='+now,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>{
+    if(!d||!Array.isArray(d.entries))return;
+    let added=0;
+    for(const e of d.entries)if(lbHandle({k:'score',...e},false,true))added++;
+    lbMeta.updated=d.updated||'';lbMeta.synced=d.entries.length;
+    if(added){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}
+  }).catch(()=>{});
+}
+/* 联网历史的另一条腿：ntfy 公共主题自带消息缓存，任何玩家上线都能 poll 到
+   近期所有完赛成绩，不需要其他玩家此刻在线、也不需要后端。与同源长期存档合并。 */
+function lbPollLive(){
+  fetch(LB_NTFY_HOST+'/'+LB_NTFY_TOPIC+'/json?poll=1&since=all',{cache:'no-store'})
+    .then(r=>r.ok?r.text():'').then(txt=>{
+      if(!txt)return;
+      let n=0,added=0;
+      for(const line of txt.split('\n')){
+        if(!line.trim())continue;
+        try{
+          const ev=JSON.parse(line),d=JSON.parse(ev.message||'{}');
+          n++;if(lbHandle(d,false))added++;
+        }catch(_){}
+      }
+      lbMeta.live=n;
+      if(added){lbPersist();if($('rankPanel').classList.contains('show'))renderRank();}
+    }).catch(()=>{});
 }
 function lbPublishBest(){
   const o=lbBest();if(!o)return;
@@ -2412,8 +2465,9 @@ function submitScore(t,kind){
 }
 function renderRank(){
   const list=lbTop(10),box=$('rankList');
-  $('rankNote').textContent='全服玩家最快完赛/送达记录 · 耗时越短越靠前 · 每人只取最佳一单。当前 '+
-    densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
+  $('rankNote').textContent='联网历史榜 · 全服玩家最快完赛/送达，耗时越短越靠前，每人只取最佳一单。'+
+    (lbMeta.updated?'存档更新 '+lbMeta.updated+' · '+lbMeta.synced+' 条':'正在同步服务端历史…')+
+    (lbMeta.live?' · 近期上报 '+lbMeta.live+' 条':'')+'。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
   $('rankEmpty').style.display=list.length?'none':'block';
   box.innerHTML='';
   list.forEach((o,i)=>{
@@ -3426,11 +3480,14 @@ window.NC_PALMPOS=i=>palms[i]?[palms[i].x,palms[i].z]:null;
 window.NC_ATTACKSTATE=()=>({cool:+atkCool.toFixed(2),cash,wanted,parts:hitParts.length,
   downT:+downT.toFixed(2),netHitCool:+netHitCool.toFixed(2),
   target:(()=>{const t=attackTarget();return t?{type:t.type,x:+t.x.toFixed(1),z:+t.z.toFixed(1)}:null;})()});
-spawnPeds();applyModeUI();lbLoad();applyDensity();
+spawnPeds();applyModeUI();lbLoad();applyDensity();lbSync(true);lbPublishBest();
+setInterval(()=>{lbSync(false);},60000);
 window.NC_DENSITY=()=>({cars:traffic.filter(o=>!o.hidden).length,
   peds:peds.filter(p=>!p.hidden).length,target:densityTargets(),label:densityLabel(),
   t:+timeOfDay.toFixed(2),job:job.type});
 window.NC_LBID=()=>lbPid;
+window.NC_LBSYNC=()=>{lbSync(true);lbPollLive();return lbMeta;};
+window.NC_LBMETA=()=>({...lbMeta,size:lbState.map.size});
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
 window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
