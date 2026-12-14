@@ -43,22 +43,34 @@ def rec(d):
             'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
 
 
-def better(a, b):
-    return b is None or float(a['t']) < float(b['t'])
+def add(store, d):
+    """每条完赛是独立记录；只去掉同一条成绩的重复包（同名+同耗时+同身份）。"""
+    o = rec(d) if d.get('k') == 'score' else None
+    if o is None:
+        return False
+    key = (o['id'], o['t'])
+    if key in store:
+        return False
+    # 旧版随机身份把同一次完赛以不同 id 反复入档 → 同名同耗时视为重复，保留最早一条
+    for (i, t), x in store.items():
+        if t == o['t'] and x['n'] == o['n']:
+            return False
+    store[key] = o
+    return True
 
 
 def main():
-    best = {}
-    existing = []
+    store = {}
     if os.path.exists(OUT):
         try:
             with open(OUT, encoding='utf-8') as f:
                 existing = json.load(f).get('entries', [])
         except Exception:
-            pass
-    for e in existing:  # 已入档的历史成绩永久保留（不受 ntfy 缓存窗口影响）
-        if valid({'k': 'score', **e}) and better(e, best.get(e['id'])):
-            best[e['id']] = rec({'k': 'score', **e})
+            existing = []
+        # 已入档的历史成绩永久保留（不受 ntfy 缓存窗口影响）
+        for e in existing:
+            if valid({'k': 'score', **e}):
+                add(store, {'k': 'score', **e})
 
     url = HOST + '/' + TOPIC + '/json?poll=1&since=all'
     got = 0
@@ -81,27 +93,12 @@ def main():
                 d = json.loads(msg)
             except Exception:
                 continue
-            if valid(d) and better(d, best.get(d['id'])):
-                best[d['id']] = rec(d)
+            if valid(d) and add(store, d):
                 got += 1
     except Exception as e:
         print('ntfy fetch skipped:', e)
 
-    # 迁移期去重：旧会话存档条（legacy_ 前缀）若已有同昵称同耗时的新身份成绩，淘汰旧条
-    for o in list(best.values()):
-        if str(o['id']).startswith('legacy_') and any(
-                x['id'] != o['id'] and x['n'] == o['n'] for x in best.values()):
-            best.pop(o['id'], None)
-    # 同名同耗时去重：旧版随机身份把同一单以不同 id 反复入档，收敛为一条
-    seen, uniq = set(), {}
-    for o in sorted(best.values(), key=lambda o: (o['t'], o.get('at') or 0)):
-        key = (o['n'], o['t'])
-        if key in seen:
-            continue
-        seen.add(key)
-        uniq[o['id']] = o
-    best = uniq
-    entries = sorted(best.values(), key=lambda o: o['t'])[:KEEP]
+    entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     doc = {'updated': now.strftime('%Y-%m-%d %H:%M'), 'count': len(entries), 'entries': entries}
     text = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'
@@ -114,7 +111,7 @@ def main():
         return
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(text)
-    print('updated entries:', len(entries), 'new/improved:', got)
+    print('updated entries:', len(entries), 'new runs:', got)
     for e in entries[:10]:
         print(' ', e['n'], e['t'], e['kind'])
 
