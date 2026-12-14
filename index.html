@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10132b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:,">
-<title>NEON COAST 3.0 · 霓虹海岸：自由之城</title>
+<title>NEON COAST 3.1 · 霓虹海岸：自由之城</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behavior:none;touch-action:none;user-select:none;-webkit-user-select:none;background:#10132b;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
@@ -75,6 +75,15 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 #bView{right:70px;top:238px}
 #bQuality{right:174px;top:146px}
 #bNet{right:174px;top:192px}
+#bP2P{right:174px;top:238px}
+#p2pPanel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(86vw,420px);padding:18px;border-radius:20px;display:none;z-index:20}
+#p2pPanel.show{display:block}
+#p2pTitle{font-size:16px;font-weight:800;color:#7ef0ff;letter-spacing:.5px}
+#p2pDesc{font-size:11px;line-height:1.6;opacity:.85;margin:8px 0 12px}
+#p2pLink,#p2pInput{width:100%;box-sizing:border-box;font-size:11px;padding:9px;border-radius:10px;border:1px solid rgba(126,240,255,.45);background:rgba(6,12,30,.8);color:#dff8ff;margin-bottom:10px}
+#p2pRow{display:flex;gap:8px;flex-wrap:wrap}
+#p2pRow .btn{position:static;transform:none;width:auto;flex:1;min-width:88px}
+
 #net{position:absolute;left:160px;top:12px;transform:none;display:none;align-items:center;gap:6px;padding:5px 10px;border-radius:14px;font-size:10px;font-weight:800;letter-spacing:.4px;z-index:3;white-space:nowrap}
 #net.show{display:flex}
 #netDot{width:7px;height:7px;border-radius:50%;background:#63ffa0;box-shadow:0 0 8px #63ffa0}
@@ -118,6 +127,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
  #bDrift{right:14px;bottom:110px;top:auto}#bReset{left:auto;right:60px;bottom:106px}
  #bJob{right:10px;top:196px}#bCar{right:54px;top:196px}#bExit{right:98px;top:196px}#bQuality{right:142px;top:196px}
  #bNet{right:142px;top:244px}
+ #bP2P{right:142px;top:292px}
  #net{left:10px;top:150px;transform:none;font-size:9px}
  #bCancel{right:10px;top:244px}#bTime{right:54px;top:244px}#bSound{right:98px;top:244px}
  #bFull{right:10px;top:292px}#bView{right:54px;top:292px}
@@ -135,7 +145,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 @media (max-height:420px){
  #wheel{width:120px;height:120px}#gas{width:84px;height:84px}#brake{width:64px;height:64px}
  #mapWrap{width:96px;height:96px}.mini{width:40px;height:40px}
- #bJob,#bCar,#bExit,#bQuality{top:112px}#bQuality{right:174px}#bCancel,#bTime,#bSound,#bNet{top:158px}#bNet{right:174px}
+ #bJob,#bCar,#bExit,#bQuality{top:112px}#bQuality{right:174px}#bCancel,#bTime,#bSound,#bNet,#bP2P{top:158px}#bNet{right:142px}#bP2P{right:96px}
  #net{left:132px;top:10px;font-size:9px}
  #bFull{right:18px;top:204px}#bView{right:70px;top:204px}#bDrift{right:122px;top:204px}
  #bReset{left:18px;bottom:150px;right:auto}
@@ -178,8 +188,20 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
     <div id="bView" class="btn mini"><span>◉</span>视角</div>
     <div id="bQuality" class="btn mini"><span>◈</span>画质</div>
     <div id="bNet" class="btn mini"><span>⇄</span>联机</div>
+    <div id="bP2P" class="btn mini"><span>⚯</span>直连</div>
   </div>
   <div id="net" class="glass"><span id="netDot"></span><span id="netTxt">连接中…</span></div>
+  <div id="p2pPanel" class="glass">
+    <div id="p2pTitle">邀请朋友直连</div>
+    <div id="p2pDesc"></div>
+    <input id="p2pLink" readonly placeholder="邀请链接">
+    <input id="p2pInput" placeholder="粘贴朋友发来的回链">
+    <div id="p2pRow">
+      <div id="bP2PCopy" class="btn mini"><span>⧉</span>复制</div>
+      <div id="bP2PJoin" class="btn mini"><span>↗</span>连接回链</div>
+      <div id="bP2PClose" class="btn mini"><span>✕</span>关闭</div>
+    </div>
+  </div>
   <div id="peerTags"></div>
   <div id="cockpit"><div id="dash"></div><div id="dashCluster"><div class="gauge"><span id="gSpeedVal">0</span><small>KM/H</small></div><div id="gear">D</div><div class="gauge"><span id="gRpmVal">0</span><small>RPM×100</small></div></div><div id="pillarL"></div><div id="pillarR"></div><div id="visor"></div><div id="reticle"></div></div>
   <div id="enterHint">上车</div>
@@ -188,7 +210,7 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 <div id="start">
   <div id="logo">NEON COAST</div>
   <div id="sub">自由之城 · 20×20 街区</div>
-  <div class="desc">20×20 海湾大城，昼夜实时流转。<br>同房间在线玩家共跑一张地图，头顶名牌与小地图可见。<br>电影级泛光、海面倒影、金属车漆与霓虹地光。</div>
+  <div class="desc">20×20 海湾大城，昼夜实时流转。<br>联机自动轮换中继；点「直连」用邀请链接 P2P，完全不用服务器。<br>电影级泛光、海面倒影、金属车漆与霓虹地光。</div>
   <button id="startBtn">开始驾驶</button>
   <div id="legal">独立原创的粉丝风格练习作品，与 Rockstar Games / Take-Two Interactive 无任何关联、未获认可。<br>全部画面与音效由代码实时生成，无外部素材。</div>
 </div>
@@ -1460,32 +1482,37 @@ function updateFoot(dt){
   else if(own)$('enterHint').textContent='上自己的车';
 }
 
-/* ---------- 联机：公共 MQTT over WebSocket 房间广播 ----------
-   无自建后端：用免注册公共 MQTT 代理做位置广播，最小 MQTT 3.1.1 客户端内联实现。
-   在线玩家按房间分散，同房间的「一部分玩家」出现在同一张地图里。
-   代理不可达时降级为明确标注的本地模拟车，保证画面不空。            */
+/* ---------- 真联机：多路径房间广播 + WebRTC P2P 直连 ----------
+   纯静态页没有后端，因此提供三条互不依赖的真联机路径：
+   1) 公共 MQTT over WSS 中继（免注册公共代理，最小 MQTT 3.1.1 客户端内联）
+   2) ntfy.sh 公共主题（443 端口 HTTP POST 发布 + WSS 订阅），穿透端口管控
+   3) WebRTC DataChannel 邀请链接：一次 SDP 交换后玩家浏览器直连，完全不需要服务器
+   另有 ?mqtt= 自建/局域网中继作为兜底。全部失败才降级为明确标注的模拟车。 */
 const NET_TOPIC='neoncoast/v3';
-const NET_ENDPOINTS=[
+const MQTT_ENDPOINTS=[
  'wss://broker.emqx.io:8084/mqtt',
  'wss://test.mosquitto.org:8081/',
- 'wss://broker.hivemq.com:8884/mqtt'
+ 'wss://broker.hivemq.com:8884/mqtt',
+ 'wss://mqtt.eclipseprojects.io:443/mqtt'
 ];
 const ROOM_N=6,PEER_CAP=12;
-// 可用 ?mqtt=ws(s)://host:port/path 指定自建节点（公共节点不可达时的退路）
-try{const q=new URLSearchParams(location.search).get('mqtt');
-  if(q&&/^wss?:\/\//.test(q))NET_ENDPOINTS.unshift(q);}catch(_){}
-
+let CUSTOM_MQTT=null,NTFY_BASE='https://ntfy.sh';
+try{const q=new URLSearchParams(location.search);
+  if(q.get('mqtt')&&/^wss?:\/\//.test(q.get('mqtt')))CUSTOM_MQTT=q.get('mqtt');
+  if(q.get('ntfy')&&/^https?:\/\//.test(q.get('ntfy')))NTFY_BASE=q.get('ntfy').replace(/\/$/,'');
+}catch(_){}
+function ntfyWsBase(){return NTFY_BASE.replace(/^https/,'wss').replace(/^http/,'ws');}
 const NET_COLORS=[0x7ef0ff,0xffd45e,0xff77b4,0x9dff6a,0xa98cff,0xff8a5c,0x63ffa0,0x8fa9ff];
 const mqEnc=new TextEncoder(),mqDec=new TextDecoder();
-const netState={on:true,ws:null,ep:0,room:1,id:'',name:'',status:'connecting',
- peers:new Map(),ghosts:[],buf:new Uint8Array(0),lastPub:-9,lastPing:0,lastStat:-9};
+const netState={on:true,ws:null,ci:0,room:1,id:'',name:'',status:'connecting',kind:'',
+ peers:new Map(),ghosts:[],buf:new Uint8Array(0),chain:[],lastPub:-9,lastPing:0,lastStat:-9};
+const p2p={pc:null,dc:[],role:null,lastPub:-9};
 (function netInit(){
   netState.id=Math.random().toString(36).slice(2,10);
   const A=['霓虹','海湾','夜行','落日','午夜','疾风','棕榈','电波','星港','橘色'];
   const B=['车手','浪人','旅者','飞鱼','游隼','信标','快门','回声','骑士','气泡'];
   netState.name=A[Math.floor(Math.random()*A.length)]+'·'+B[Math.floor(Math.random()*B.length)];
   let r=0;try{r=+(localStorage.getItem('nc_room')||0);}catch(_){}
-  // ?room=3 固定房间，方便和朋友进同一张地图
   try{const qr=new URLSearchParams(location.search).get('room');if(qr&&+qr>=1&&+qr<=ROOM_N)r=+qr;}catch(_){}
   netState.room=r>=1&&r<=ROOM_N?r:1+Math.floor(Math.random()*ROOM_N);
   try{localStorage.setItem('nc_room',netState.room);}catch(_){}
@@ -1497,23 +1524,65 @@ const mqConnect=()=>mqPack(0x10,[...mqStr('MQTT'),4,0x02,0,60,...mqStr('nc'+netS
 const mqSub=t=>mqPack(0x82,[0,1,...mqStr(t),0]);
 function mqPub(t,p){const a=mqStr(t),b=mqEnc.encode(p);return mqPack(0x30,[...a,...b]);}
 function netRoomTopic(){return NET_TOPIC+'/r'+netState.room;}
+function ntfyTopic(){return 'neoncoast-v3-r'+netState.room;}
+function buildChain(){
+  const c=[];
+  if(CUSTOM_MQTT)c.push({k:'mqtt',url:CUSTOM_MQTT,label:'自建/局域网'});
+  for(const u of MQTT_ENDPOINTS)c.push({k:'mqtt',url:u,label:u.split('/')[2]});
+  c.push({k:'ntfy',topic:ntfyTopic(),label:'ntfy(443)'});
+  netState.chain=c;return c;
+}
+function closeWs(){
+  const ws=netState.ws;
+  if(ws){ws.onclose=null;ws.onmessage=null;ws.onerror=null;try{ws.close();}catch(_){}}
+  netState.ws=null;netState.buf=new Uint8Array(0);
+}
 function netConnect(){
   if(!netState.on||!started)return;
-  const url=NET_ENDPOINTS[netState.ep%NET_ENDPOINTS.length];
-  let ws;try{ws=new WebSocket(url);}catch(e){return netFail();}
+  if(!netState.chain.length)buildChain();
+  const c=netState.chain[netState.ci];
+  if(!c){netState.status='offline';netState.kind='offline';netStatus();
+    toast('联机节点都不可达 · 可点「直连」用邀请链接 P2P',3);return;}
+  netState.kind=c.k;netState.status='connecting';netStatus();
+  closeWs();
+  if(c.k==='mqtt')connectMQTT(c);else connectNtfy(c);
+}
+function connectMQTT(c){
+  let ws;try{ws=new WebSocket(c.url);}catch(e){return netFail();}
   ws.binaryType='arraybuffer';netState.ws=ws;netState.buf=new Uint8Array(0);
-  const tm=setTimeout(()=>{if(ws.readyState!==1){try{ws.close();}catch(_){}}},6500);
+  const tm=setTimeout(()=>{if(ws.readyState!==1){try{ws.close();}catch(_){}}},6000);
   ws.onopen=()=>{clearTimeout(tm);try{ws.send(mqConnect());}catch(e){netFail();}};
   ws.onmessage=e=>netRead(e.data);
   ws.onclose=()=>{clearTimeout(tm);netFail();};
   ws.onerror=()=>{};
-  netStatus();
+}
+function connectNtfy(c){
+  // ntfy.sh 公共主题：订阅走 wss(443)，发布走 HTTPS POST(443)
+  let ws;try{ws=new WebSocket(ntfyWsBase()+'/'+c.topic+'/ws');}catch(e){return netFail();}
+  netState.ws=ws;
+  const tm=setTimeout(()=>{if(ws.readyState!==1){try{ws.close();}catch(_){}}},6000);
+  ws.onopen=()=>{clearTimeout(tm);netOnline(c.label);};
+  ws.onmessage=e=>{
+    try{const m=JSON.parse(e.data);
+      if(m.event!=='message'||!m.message)return;
+      const d=JSON.parse(m.message);
+      if(d&&d.r===netState.room&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);
+    }catch(_){}
+  };
+  ws.onclose=()=>{clearTimeout(tm);netFail();};
+  ws.onerror=()=>{};
+}
+function netOnline(label){
+  if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
+  netState.status='online';netPublish();netStatus();
+  toast('已联机 · '+label+' · 房间 R'+netState.room,2.2);beep(880,0.1);
 }
 function netFail(){
   if(!netState.on)return;
-  netState.ep++;
-  if(netState.ep<NET_ENDPOINTS.length*2)setTimeout(netConnect,900);
-  else{netState.status='offline';netStatus();toast('公共联机节点不可达 · 已切到本地模拟车',2.6);}
+  netState.ci++;
+  if(netState.ci<netState.chain.length)setTimeout(netConnect,700);
+  else{netState.status='offline';netState.kind='offline';netStatus();
+    toast('公共联机节点不可达 · 可点「直连」用邀请链接 P2P',3);}
 }
 function netRead(data){
   const u=new Uint8Array(data),b=new Uint8Array(netState.buf.length+u.length);
@@ -1531,16 +1600,14 @@ function netRead(data){
 }
 function netPacket(h,body){
   const t=h>>4;
-  if(t===2){ // CONNACK
+  if(t===2){
     if(body.length>1&&body[1]===0){
       try{netState.ws.send(mqSub(netRoomTopic()+'/+'));}catch(e){return netFail();}
-      netState.status='online';netState.ep=0;netPublish();netStatus();
-      toast('已联机 · 房间 R'+netState.room,2.2);beep(880,0.1);
+      netOnline(netState.chain[netState.ci].label);
     }else netFail();
-  }else if(t===3&&body.length>=2){ // PUBLISH (QoS 0)
+  }else if(t===3&&body.length>=2){
     const tl=(body[0]<<8)|body[1];
     if(body.length<2+tl)return;
-    // 防御性校验：只接受本房间主题，避免公共代理上的杂音
     if(mqDec.decode(body.subarray(2,2+tl)).indexOf(netRoomTopic()+'/')!==0)return;
     try{
       const d=JSON.parse(mqDec.decode(body.subarray(2+tl)));
@@ -1554,17 +1621,30 @@ function netPeer(d){
   let o=netState.peers.get(d.i);
   if(!o){
     o={id:d.i,name:String(d.n||'车手').slice(0,10),x:d.x,z:d.z,y:d.y||0,
-       rx:d.x,rz:d.z,ry:d.y||0,color:colorFromId(d.i),ghost:false,last:clockT};
-    netState.peers.set(d.i,o);
-    beep(1000,0.08);   // 状态条与头顶标签已经足够提示，不再弹中央提示
+       rx:d.x,rz:d.z,ry:d.y||0,color:colorFromId(d.i),ghost:false,last:clockT,via:d.via||netState.kind};
+    netState.peers.set(d.i,o);beep(1000,0.08);netStatus();
   }
   o.x=d.x;o.z=d.z;o.y=d.y||0;o.v=d.v||0;o.c=d.c||0;o.last=clockT;
 }
+function netPacketNow(){
+  return {i:netState.id,n:netState.name,r:netState.room,
+    x:+car.pos.x.toFixed(1),z:+car.pos.z.toFixed(1),
+    y:+car.yaw.toFixed(2),v:+car.v.toFixed(1),c:carType,m:mode,via:netState.kind};
+}
 function netPublish(){
-  const ws=netState.ws;if(!ws||ws.readyState!==1)return;
-  try{ws.send(mqPub(netRoomTopic()+'/p',JSON.stringify({
-    i:netState.id,n:netState.name,x:+car.pos.x.toFixed(1),z:+car.pos.z.toFixed(1),
-    y:+car.yaw.toFixed(2),v:+car.v.toFixed(1),c:carType,m:mode})));}catch(_){}
+  const s=JSON.stringify(netPacketNow());
+  const c=netState.chain[netState.ci];
+  if(netState.status==='online'&&c&&netState.ws){
+    if(c.k==='mqtt'&&netState.ws.readyState===1){
+      try{netState.ws.send(mqPub(netRoomTopic()+'/p',s));}catch(_){}
+    }else if(c.k==='ntfy'){
+      fetch(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
+    }
+  }
+  // 同时推送给所有 P2P 直连伙伴（无需任何服务器）
+  for(const d of p2p.dc)if(d.readyState==='open'){
+    try{d.send(JSON.stringify({...netPacketNow(),via:'p2p'}));}catch(_){}
+  }
 }
 function spawnGhosts(){
   netState.ghosts=[];
@@ -1624,42 +1704,138 @@ function renderPeers(dt){
     el.style.display='block';el.className='ptag'+(a.ghost?' ghost':'');
     const tx=(tmpProj.x*0.5+0.5)*100;
     let ty=(-tmpProj.y*0.5+0.5)*100,up=false;
-    if(ty<40&&tx>26&&tx<74){ty=46+used*5.5;used++;up=true;}   // 避开顶部条并互相错开
+    if(ty<40&&tx>26&&tx<74){ty=46+used*5.5;used++;up=true;}
     el.style.left=tx+'%';el.style.top=ty+'%';
     el.textContent=(up?'↑ ':'')+(a.ghost?'◌ ':'● ')+a.name+' · '+Math.round(dist)+'m';
   }
 }
+/* ---------- WebRTC DataChannel 邀请链接直连 ---------- */
+const ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}];
+function p2pPack(sdp){return btoa(sdp).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function p2pUnpack(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return atob(s);}
+function p2pLink(hash){return location.origin+location.pathname+location.search.replace(/([?&])mqtt=[^&]*&?/,'$1').replace(/[?&]$/,'')+hash;}
+function iceWait(pc){
+  return new Promise(res=>{
+    if(pc.iceGatheringState==='complete')return res();
+    let done=false;
+    const fin=()=>{if(done)return;done=true;pc.removeEventListener('icegatheringstatechange',ck);res();};
+    const ck=()=>{if(pc.iceGatheringState==='complete')fin();};
+    pc.addEventListener('icegatheringstatechange',ck);setTimeout(fin,3500);
+  });
+}
+function bindDC(dc){
+  dc.onopen=()=>{if(p2p.dc.indexOf(dc)<0)p2p.dc.push(dc);
+    toast('P2P 直连已建立 · 无需服务器',2.2);beep(1100,0.12);netStatus();};
+  dc.onmessage=e=>{p2p.recv=(p2p.recv||0)+1;try{const d=JSON.parse(e.data);
+    if(d&&d.i&&d.i!==netState.id&&typeof d.x==='number')netPeer(d);}catch(_){}};
+  dc.onclose=()=>{const i=p2p.dc.indexOf(dc);if(i>=0)p2p.dc.splice(i,1);netStatus();};
+}
+function p2pPC(){
+  const pc=new RTCPeerConnection({iceServers:ICE});
+  p2p.pc=pc;pc.ondatachannel=e=>bindDC(e.channel);
+  return pc;
+}
+async function p2pHost(){
+  if(p2p.pc)return null;
+  p2p.role='host';const pc=p2pPC();bindDC(pc.createDataChannel('nc'));
+  await pc.setLocalDescription(await pc.createOffer());
+  await iceWait(pc);
+  return '#i='+p2pPack(pc.localDescription.sdp);
+}
+async function p2pJoin(code){
+  if(p2p.pc)return null;
+  p2p.role='guest';const pc=p2pPC();
+  await pc.setRemoteDescription({type:'offer',sdp:p2pUnpack(code)});
+  await pc.setLocalDescription(await pc.createAnswer());
+  await iceWait(pc);
+  return '#a='+p2pPack(pc.localDescription.sdp);
+}
+async function p2pAccept(code){
+  if(!p2p.pc||p2p.role!=='host')return false;
+  await p2p.pc.setRemoteDescription({type:'answer',sdp:p2pUnpack(code)});
+  return true;
+}
+function showP2P(title,link,needInput){
+  const p=$('p2pPanel');p.classList.add('show');
+  $('p2pTitle').textContent=title;
+  $('p2pDesc').textContent=needInput?'把下面这段回链发给房主，房主在「直连」面板粘贴即可。':
+    '把链接发给朋友（或扫码），对方打开后把回链发你，粘贴到下方完成直连。';
+  $('p2pLink').value=link||'';
+  $('p2pInput').style.display=needInput?'none':'block';
+  $('p2pInput').value='';
+  return link;
+}
+hold($('bP2P'),async()=>{
+  if(!window.RTCPeerConnection){toast('当前浏览器不支持 WebRTC 直连',2);return;}
+  if(p2p.pc){showP2P('直连已发起','',false);toast('等待对方回链…',1.6);return;}
+  toast('正在生成邀请链接…',1.6);
+  try{const h=await p2pHost();showP2P('邀请朋友直连',p2pLink(h),false);
+    toast('邀请链接已生成 · 复制发给朋友',2.4);}catch(e){toast('直连发起失败：'+e.message,2);}
+});
+hold($('bP2PCopy'),()=>{
+  const v=$('p2pLink').value;if(!v)return;
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v).catch(()=>{$('p2pLink').select();});
+  else $('p2pLink').select();
+  toast('已复制邀请链接',1.4);
+});
+hold($('bP2PJoin'),async()=>{
+  const v=$('p2pInput').value.trim();
+  if(!v){toast('把朋友发来的回链粘贴到这里',1.8);return;}
+  let code=v.indexOf('#a=')>=0?v.split('#a=')[1]:v;
+  try{if(await p2pAccept(code)){$('p2pPanel').classList.remove('show');toast('已接受回链 · 正在建立 P2P',2);}
+    else toast('请先点「直连」生成邀请',1.8);}catch(e){toast('回链无效',1.8);}
+});
+hold($('bP2PClose'),()=>$('p2pPanel').classList.remove('show'));
+// 打开邀请链接时自动成为客机并生成回链
+function handleInvite(){
+  const h=location.hash;
+  if(h.startsWith('#i=')&&!p2p.pc){
+    p2pJoin(h.slice(3)).then(a=>{if(a){showP2P('回链 · 发给房主',p2pLink(a),true);
+      toast('已生成回链 · 复制发给房主',2.4);}}).catch(()=>{});
+  }
+}
 function netStatus(){
-  const on=netState.status==='online',real=netState.peers.size+(on?1:0),gh=netState.ghosts.length;
-  const el=$('net');el.classList.add('show');el.classList.toggle('off',!on);
+  const linked=p2p.dc.length>0;
+  const on=netState.status==='online'||linked;
+  const real=netState.peers.size+(on?1:0);
+  const gh=netState.ghosts.length,el=$('net');
+  el.classList.add('show');el.classList.toggle('off',!on);
+  const kn=linked?'P2P':(netState.kind==='ntfy'?(NTFY_BASE==='https://ntfy.sh'?'443':'自建443'):
+    netState.kind==='mqtt'?'MQTT':'');
   let s;
-  if(netState.status==='connecting')s='连接联机节点…';
-  else if(!netState.on)s='联机关 · '+gh+' 模拟';
-  else if(on)s='R'+netState.room+' · '+real+' 真人 / '+gh+' 模拟';
-  else s='离线 · '+gh+' 模拟';
+  if(netState.status==='connecting'&&!linked)s='连接联机节点…';
+  else if(!netState.on&&!linked)s='联机关 · '+gh+' 模拟';
+  else if(on)s='R'+netState.room+' · '+(kn?kn+' · ':'')+real+' 真人 / '+gh+' 模拟';
+  else s='离线 · '+gh+' 模拟 · 可点直连';
   if(el.dataset.s!==s){el.dataset.s=s;$('netTxt').textContent=s;}
-  $('bNet').style.background=on?'linear-gradient(145deg,rgba(99,255,160,.34),rgba(20,100,70,.2))':'';
+  $('bNet').style.background=netState.status==='online'?'linear-gradient(145deg,rgba(99,255,160,.34),rgba(20,100,70,.2))':'';
+  $('bP2P').style.background=linked?'linear-gradient(145deg,rgba(126,240,255,.4),rgba(20,80,120,.2))':'';
 }
 function netTick(dt){
   if(!started)return;
-  if(netState.status==='online'&&netState.ws&&netState.ws.readyState===1){
-    if(clockT-netState.lastPub>0.22){netState.lastPub=clockT;netPublish();}
-    if(clockT-netState.lastPing>25){netState.lastPing=clockT;
-      try{netState.ws.send(new Uint8Array([0xC0,0x00]));}catch(_){}}
+  const c=netState.chain[netState.ci];
+  if(netState.status==='online'&&c){
+    const period=c.k==='ntfy'?0.34:0.22;
+    if(clockT-netState.lastPub>period){netState.lastPub=clockT;netPublish();}
+    if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1&&clockT-netState.lastPing>25){
+      netState.lastPing=clockT;try{netState.ws.send(new Uint8Array([0xC0,0x00]));}catch(_){}}
+  }
+  if(p2p.dc.length&&clockT-p2p.lastPub>0.12){
+    p2p.lastPub=clockT;
+    const s=JSON.stringify({...netPacketNow(),via:'p2p'});
+    for(const d of p2p.dc)if(d.readyState==='open'){try{d.send(s);p2p.sent=(p2p.sent||0)+1;}catch(_){}}
   }
   for(const [k,o] of netState.peers)if(clockT-o.last>12)netState.peers.delete(k);
-  updateGhosts(dt);
-  renderPeers(dt);
+  updateGhosts(dt);renderPeers(dt);
   if(clockT-netState.lastStat>0.7){netState.lastStat=clockT;netStatus();}
 }
 hold($('bNet'),()=>{
   netState.on=!netState.on;
   if(netState.on){
-    netState.ep=0;netState.status='connecting';netConnect();toast('正在重新联机…',1.4);
+    buildChain();netState.ci=0;netState.status='connecting';netConnect();toast('正在重新联机…',1.4);
   }else{
-    if(netState.ws){netState.ws.onclose=null;try{netState.ws.close();}catch(_){}}
-    netState.ws=null;netState.peers.clear();netState.status='offline';
-    toast('联机已关闭 · 仅本地模拟车',1.8);
+    closeWs();netState.peers.clear();netState.status='offline';netState.kind='offline';
+    toast('联机已关闭 · 可点「直连」P2P',1.8);
   }
   netStatus();
 });
@@ -1826,7 +2002,7 @@ function renderFrame(){
 /* ---------- 主循环 ---------- */
 function frame(now){
   requestAnimationFrame(frame);
-  let dt=Math.min((now-lastT)/1000,0.05);lastT=now;
+  let dt=clamp((now-lastT)/1000,0,0.05);lastT=now;   // 下限 0：避免首帧/可见性切换时时间倒退
   if(paused)return;
   clockT+=dt;
   sky.position.copy(camera.position);
@@ -1866,7 +2042,7 @@ $('startBtn').addEventListener('click',()=>{
   toast('欢迎来到霓虹海岸 · 自由之城',2.6);
   camera.position.set(car.pos.x+9,6,car.pos.z+10);
   updateStreams(true);
-  netStatus();netConnect();
+  netStatus();netConnect();handleInvite();
 });
 window.NC_DEBUG=()=>({
   pos:[+car.pos.x.toFixed(1),+car.pos.z.toFixed(1)],v:+car.v.toFixed(1),yaw:+car.yaw.toFixed(3),
@@ -1876,7 +2052,9 @@ window.NC_DEBUG=()=>({
   calls:sceneCalls,tris:sceneTris,post:POST.on,bloom:+POST.strength.toFixed(2),
   instances:streams.reduce((a,s)=>a+s.n,0),streamCount:streams.length,
   traffic:traffic.length,cops:wanted>0?clamp(wanted+1+(heat>0?1:0),2,6):0,started,cash,car:CARS[carType].name,
-  net:{status:netState.status,on:netState.on,room:netState.room,peers:netState.peers.size,
+  net:{status:netState.status,on:netState.on,room:netState.room,kind:netState.kind,
+    chainIdx:netState.ci,chain:netState.chain.length,peers:netState.peers.size,
+    p2p:p2p.dc.length,role:p2p.role,
     ghosts:netState.ghosts.length,rendered:peerBody.count,id:netState.id},
   heat:+heat.toFixed(1),jacks:jackTimes.length,resetSnap:[+car.pos.x.toFixed(1),+car.pos.z.toFixed(1)],
   carIdx:carType,carSpec:{wheelbase:CARS[carType].wheelbase,maxSteer:CARS[carType].maxSteer,maxYaw:CARS[carType].maxYaw},
@@ -1898,7 +2076,16 @@ window.NC_PICK=()=>{const q=pickups.find(o=>!o.got);return q?[q.x,q.z]:null;};
 window.NC_CARPOS=i=>traffic[i]&&!traffic[i].dead?traffic[i].p.toArray():null;
 window.NC_GRAB=i=>enterCar(i);
 window.NC_PEER=(x,z,n,y)=>netPeer({i:'test_'+(n||'p'),n:n||'测试车手',x,z,y:y||0,v:10,c:0});
-window.NC_NETROOM=r=>{netState.room=r;netStatus();return netState.room;};
+window.NC_NETROOM=r=>{netState.room=r;buildChain();netState.ci=0;netStatus();return netState.room;};
+window.NC_CHAIN=()=>netState.chain.map((c,i)=>({i,k:c.k,label:c.label}));
+window.NC_GO=i=>{netState.ci=i;netConnect();return netState.ci;};
+window.NC_P2P_HOST=()=>p2pHost();
+window.NC_P2P_JOIN=c=>p2pJoin(c);
+window.NC_P2P_ACCEPT=c=>p2pAccept(c);
+window.NC_P2P=()=>({role:p2p.role,dc:p2p.dc.length,state:p2p.pc?p2p.pc.connectionState:'none',
+  ice:p2p.pc?p2p.pc.iceConnectionState:'none',
+  ready:p2p.dc.map(d=>d.readyState),sent:p2p.sent||0,recv:p2p.recv||0});
+window.NC_P2P_SEND=o=>p2p.dc.forEach(d=>{if(d.readyState==='open')d.send(JSON.stringify(o));});
 window.NC_JACK=()=>jackCar();
 window.NC_HEAT=()=>({heat:+heat.toFixed(1),jacks:jackTimes.length});
 window.NC_COPS=()=>cops.filter(o=>o.active).map(o=>+o.spd.toFixed(1));
@@ -1927,6 +2114,9 @@ window.NC_BOXCHECK=()=>{
 window.NC_TIME=t=>{timeOfDay=t;};
 window.NC_JOB=t=>startJob(t);
 window.NC_CLEAR=()=>{wanted=0;bust=0;escapeT=0;despawnCops();};
+window.NC_STREAMS=()=>streams.map((s,k)=>({k,n:s.n,cap:s.cap,use:+(s.n/s.cap).toFixed(2)}));
+window.NC_BUCKETS=()=>({total:buckets.reduce((a,b)=>a+b.length,0),max:Math.max(...buckets.map(b=>b.length)),
+  colliders:buildings.reduce((a,b)=>a+b.length,0)});
 window.NC_POLICE=()=>({escapeT,nearest:cops.filter(o=>o.active).map(o=>+Math.hypot(o.p.x-car.pos.x,o.p.z-car.pos.z).toFixed(1)),
   spds:cops.map(o=>+o.spd.toFixed(1)),pos:cops.map(o=>[+o.p.x.toFixed(0),+o.p.z.toFixed(0)]),
   active:cops.map(o=>o.active)});
