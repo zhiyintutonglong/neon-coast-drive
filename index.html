@@ -415,6 +415,8 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -2540,7 +2542,12 @@ function closeWs(){
 /* 并行竞速：一批同时探测多个候选，谁先握手成功就用谁，其余立即关闭。
    旧版逐个 2.6s 超时 + 240ms 间隔，8 个候选最坏 20 秒以上；现在一批覆盖 3 个。 */
 const RACE_N=5,RACE_TIMEOUT=3200;
-const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0,lastToast:0};
+const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0,lastToast:0,
+  jitterSince:0,retries:0};
+/* 「连上一会又断」的根因：公共中继在移动网络下 10 秒级瞬断是常态，旧版把它当成
+   节点死亡 —— 立刻 healthFail、ci++、整链竞速，从最稳的 HTTP 443 轮询被换到
+   WSS 长连接，长连接更易被掐，于是反复抖动。抖动窗口内只在当前节点原地重试。 */
+const JITTER_MS=45000;
 function netOffline(){
   // 用到手的服务端探测结果重排候选，下次重连优先试活着的节点
   if(bridgeState.relay.length)buildChain();
@@ -2548,7 +2555,7 @@ function netOffline(){
   // 普通 HTTPS 短请求通过率最高。离线态强制把 HTTP 443 轮询提到首位。
   const hi=netState.chain.findIndex(q=>q.k==='http');
   if(hi>0)netState.chain.unshift(netState.chain.splice(hi,1)[0]);
-  netState.ci=0;
+  netState.ci=0;netRace.jitterSince=0;netRace.retries=0;clearTimeout(softTimer);
   netState.status='offline';netState.kind='offline';netStatus();
   // 旧版到这里就永久离线，网络恢复也不会再试 —— 这是「时不时连不上」的主因
   netRace.backoff=Math.min(30000,Math.max(6000,(netRace.backoff||0)*1.6));
@@ -2606,9 +2613,9 @@ function netConnect(){
   netState.status='connecting';netStatus();
   closeWs();raceStart(netState.ci);
 }
-function raceStart(from){
+function raceStart(from,sticky){
   const token=++netRace.token,t0=Date.now();netRace.since=Date.now();
-  const batch=netState.chain.slice(from,from+RACE_N).map((c,i)=>({c,i:from+i,ws:null}));
+  const batch=netState.chain.slice(from,from+(sticky?1:RACE_N)).map((c,i)=>({c,i:from+i,ws:null}));
   if(!batch.length){netOffline();return;}
   netRace.batch=batch;netRace.retried=null;
   let won=false,live=0,failed=0,advanced=false;
@@ -2616,6 +2623,7 @@ function raceStart(from){
     if(advanced||won||token!==netRace.token)return;
     advanced=true;
     for(const x of batch)if(x.ws){try{x.ws.onclose=null;x.ws.close();}catch(_){}}
+    if(sticky){setTimeout(()=>{if(token===netRace.token)netSoftRetry();},700);return;}
     netState.ci=from+RACE_N;
     if(netState.ci<netState.chain.length){netState.status='connecting';netStatus();
       setTimeout(()=>{if(token===netRace.token)raceStart(netState.ci);},120);}
@@ -2633,7 +2641,7 @@ function raceStart(from){
           netState.ci=o.i;netState.kind='http';netState.ws=null;
           netState.buf=new Uint8Array(0);netOnline(o.c.label);
         }).catch(()=>{clearTimeout(tm2);
-          if(!won&&token===netRace.token){healthFail(o.c);
+          if(!won&&token===netRace.token){if(!sticky)healthFail(o.c);
             if(++failed>=live+1)advance();
           }});
       continue;
@@ -2642,7 +2650,7 @@ function raceStart(from){
     try{
       ws=o.c.k==='mqtt'?new WebSocket(o.c.url)
         :new WebSocket(ntfyWsBase()+'/'+o.c.topic+','+LOBBY_NTFY+'/ws');
-    }catch(e){healthFail(o.c);continue;}
+    }catch(e){if(!sticky)healthFail(o.c);continue;}
     if(o.c.k==='mqtt')ws.binaryType='arraybuffer';
     o.ws=ws;live++;
     const tm=setTimeout(()=>{if(ws.readyState!==1){try{ws.close();}catch(_){}}},RACE_TIMEOUT);
@@ -2652,17 +2660,17 @@ function raceStart(from){
       won=true;netRace.winMs=Date.now()-t0;
       // 公共代理常接受 WS 却不回 CONNACK：没有这个兜底就会永远卡「连接中」
       const ck=setTimeout(()=>{
-        if(netState.ws===ws&&netState.status!=='online'){netFail();}
+        if(netState.ws===ws&&netState.status!=='online'){netFail(true);}
       },5000);
       ws._ck=ck;
       for(const x of batch)if(x.ws&&x.ws!==ws){
         try{x.ws.onclose=null;x.ws.onmessage=null;x.ws.onerror=null;x.ws.close();}catch(_){}}
       netState.ci=o.i;netState.kind=o.c.k;netState.ws=ws;netState.buf=new Uint8Array(0);
       ws._ck=ck;
-      ws.onerror=()=>{};ws.onclose=()=>{clearTimeout(tm);if(ws._ck)clearTimeout(ws._ck);netFail();};
+      ws.onerror=()=>{};ws.onclose=()=>{clearTimeout(tm);if(ws._ck)clearTimeout(ws._ck);netFail(true);};
       if(o.c.k==='mqtt'){
         ws.onmessage=e=>netRead(e.data);
-        try{ws.send(mqConnect());}catch(e){netFail();}
+        try{ws.send(mqConnect());}catch(e){netFail(true);}
       }else{
         ws.onmessage=ntfyMessage;
         netOnline(o.c.label);
@@ -2670,14 +2678,14 @@ function raceStart(from){
     };
     ws.onclose=()=>{clearTimeout(tm);
       if((!won||token!==netRace.token)&&netState.ws!==ws){
-        healthFail(o.c);
+        if(!sticky)healthFail(o.c);
         if(++failed>=live)advance();   // 本批全败立刻推进，不等超时
       }};
     ws.onerror=()=>{};
   }
   // 黑洞节点（既不 open 也不 close）才走整批超时
   setTimeout(()=>{if(token!==netRace.token||won)return;
-    for(const x of batch)if(x.ws&&x.ws.readyState<2)healthFail(x.c);
+    if(!sticky)for(const x of batch)if(x.ws&&x.ws.readyState<2)healthFail(x.c);
     advance();},RACE_TIMEOUT+260);
 }
 function connectMQTT(c){}   // 兼容旧调用点；实际连接统一走 raceStart
@@ -2754,13 +2762,16 @@ setInterval(()=>{
   netPublish();httpPoll();
   // HTTP 轮询没有 onclose：连续失败说明中继断了。墙钟驱动，切后台也照样判定，
   // 旧版挂在 frame 上，rAF 一停就永远显示「在线」却收不到任何人。
-  if(httpHealth.fails>=8&&Date.now()-httpHealth.lastOk>12000){
-    httpHealth.fails=0;httpHealth.lastOk=Date.now();netFail();return;
+  /* 旧版 8 次失败（约 12 秒瞬断）就 netFail → 换节点，移动网络切基站/进电梯几乎必触发。
+     改成连续 40 秒没有任何一次成功、且确实在发请求，才允许升级为硬故障。 */
+  if(httpHealth.fails>=8&&Date.now()-httpHealth.lastOk>40000){
+    httpHealth.fails=0;httpHealth.lastOk=Date.now();netFail(true);return;
   }
-  // 「显示在线却谁都看不到」：大厅广播明确有别的玩家，但 25s 没收到任何入站包。
-  // 只在确有别人时才判，避免独处的单机玩家被反复重连打扰。
-  if(lobbyState.peers.size>0&&Date.now()-(netState.lastIn||0)>25000){
-    netState.lastIn=Date.now();netFail();
+  // 「显示在线却谁都看不到」：对方切后台不发心跳是常事，不能因此判自己断线。
+  // 需同时满足：确有别人 + 60s 无入站包 + 自己发出的心跳/轮询也持续失败。
+  if(lobbyState.peers.size>0&&Date.now()-(netState.lastIn||0)>60000&&
+     httpHealth.fails>=6&&Date.now()-httpHealth.lastOk>60000){
+    netState.lastIn=Date.now();netFail(true);
   }
 },1500);
 function sigSubscribeFor(code){
@@ -2783,6 +2794,8 @@ function sigSubscribe(){
 function netOnline(label){
   if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
   netState.status='online';netRace.retryAt=0;netRace.backoff=0;netRace.lastToast=0;
+  netRace.jitterSince=0;netRace.retries=0;clearTimeout(softTimer);
+  httpHealth.fails=0;httpHealth.lastOk=Date.now();
   if(netState.ws&&netState.ws._ck){clearTimeout(netState.ws._ck);netState.ws._ck=null;}
   sigSubscribe();netPublish();publishLobby();netStatus();
   lbFlushNow();   // 游戏自己从离线恢复在线时立刻补发，不等 6s 心跳、不等 30s 重连
@@ -2814,17 +2827,37 @@ function netOnline(label){
     showP2P('正在连接…','中继已连上，正在自动直连 '+c+'。',c,'',false);
   }
 }
-function netFail(){
+let softTimer=0;
+function netSoftRetry(){
+  if(!netState.on||!started)return;
+  const c=netState.chain[netState.ci];if(!c)return;
+  if(!netRace.jitterSince)netRace.jitterSince=Date.now();
+  if(Date.now()-netRace.jitterSince>JITTER_MS){
+    netRace.jitterSince=0;netRace.retries=0;netFail();return;
+  }
+  ++netRace.token;closeWs();
+  netState.status='connecting';netStatus();
+  netRace.since=Date.now();
+  const delay=Math.min(2500,400+600*Math.min(netRace.retries,3));
+  netRace.retries++;
+  clearTimeout(softTimer);
+  softTimer=setTimeout(()=>{
+    if(netState.status==='connecting'&&netState.on)raceStart(netState.ci,true);
+  },delay);
+}
+function netFail(soft){
   if(!netState.on)return;
-  ++netRace.token;   // 让本轮竞速的超时定时器失效
   const c=netState.chain[netState.ci];
+  // 曾经握手成功的节点按「抖动」处理：同节点原地重试，不降权、不换节点
+  if(soft&&c&&healthGet(c).ok>0){netSoftRetry();return;}
+  ++netRace.token;   // 让本轮竞速的超时定时器失效
   closeWs();
   // 曾经成功过的节点先快速原地重试一次，避免偶发抖动就整链重走
   if(c&&netRace.retried!==c&&healthGet(c).ok>0){
     netRace.retried=c;netState.status='connecting';netStatus();
     setTimeout(()=>raceStart(netState.ci),320);return;
   }
-  netRace.retried=null;
+  netRace.retried=null;netRace.jitterSince=0;netRace.retries=0;
   if(c)healthFail(c);
   netState.ci++;
   if(netState.ci<netState.chain.length){netState.status='connecting';netStatus();
@@ -4096,7 +4129,8 @@ function netStatus(){
   const lat=linked?(p2p.rtt||0):(lats.length?lats[Math.floor(lats.length/2)]:0);
   const ls=lat>0&&lat<9999?' · '+Math.round(lat)+'ms':'';
   let s;
-  if(netState.status==='connecting'&&!linked)s='连接联机节点…';
+  if(netState.status==='connecting'&&!linked)
+    s=netRace.jitterSince?'R'+netState.room+' · 节点抖动 · 重连中':'连接联机节点…';
   else if(!netState.on&&!linked)s='联机关 · '+gh+' 模拟';
   else if(on){
     const m=(!lobbyState.forced&&!linked&&netState.status==='online'&&netState.peers.size===0)?'匹配路人 · ':'';
@@ -4117,7 +4151,9 @@ function netTick(dt){
   // connecting 看门狗：竞速定时器若被后台节流/异常吞掉，强制重走整条链
   if(netState.status==='connecting'&&netRace.since&&
      nowR-netRace.since>(RACE_TIMEOUT+2000)*(Math.ceil(netState.chain.length/RACE_N)+1)){
-    ++netRace.token;closeWs();netState.ci=0;netConnect();
+    // 抖动软重试由 netSoftRetry 自己调度，看门狗不能把 ci 归零、整链重走
+    if(netRace.jitterSince&&nowR-netRace.jitterSince<=JITTER_MS+6000){netSoftRetry();}
+    else{++netRace.token;closeWs();netState.ci=0;netConnect();}
   }
   const c=netState.chain[netState.ci];
   if(netState.status==='online'&&c){
@@ -4627,6 +4663,10 @@ window.NC_HEALTH_STUB=()=>{
   buildChain();return {target:u,chain:netState.chain.map(x=>({k:x.k,url:x.url||'',f:(HEALTH[x.url||x.label]||{}).fail||0}))};};
 window.NC_SET_LASTOK=(v,at)=>{LAST_OK=v;LAST_OK_AT=at;try{localStorage.setItem('nc_relay_ok',v);
   localStorage.setItem('nc_relay_ok_at',at);}catch(_){}return NC_LASTOK();};
+window.NC_JITTER=()=>({since:netRace.jitterSince,age:netRace.jitterSince?Date.now()-netRace.jitterSince:0,
+  retries:netRace.retries,window:JITTER_MS});
+window.NC_WSCLOSE=()=>{const w=netState.ws;if(w){try{w.onclose&&w.onclose(new CloseEvent('close'));}catch(_){}}
+  return netState.status;};
 window.NC_HTTP=()=>({polling:httpPolling,fails:httpHealth.fails,
   lastOkAgo:+(Date.now()-httpHealth.lastOk).toFixed(0),seen:httpSeen.size});
 window.NC_ARCH=()=>({runAt:archState.runAt,ok:archState.ok,age:archiveAge(),late:archiveLate(),unknown:archiveUnknown()});
