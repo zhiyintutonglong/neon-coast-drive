@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 15:54",
+  "updated": "2026-12-15 16:04",
   "count": 12,
   "entries": [
     {
@@ -91,96 +91,39 @@
     "by": "github-actions",
     "topic": "neoncoast-v3-lb",
     "poll_ok": true,
-    "poll_lines": 26,
-    "score_msgs": 26,
+    "poll_lines": 3,
+    "score_msgs": 3,
     "new_runs": 0,
     "rejected": {
-      "duplicate": 21,
-      "kind": 5
+      "duplicate": 3
     },
-    "at": "2026-12-15 15:54:01",
+    "at": "2026-12-15 16:04:38",
     "topics": {
       "neoncoast-v3-lb": 3,
-      "neoncoast-v3-lobby": 23
+      "neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-15 15:54:01",
-    "epoch": 1797321241,
-    "live_count": 10,
+    "at": "2026-12-15 16:04:38",
+    "epoch": 1797321878,
+    "live_count": 2,
     "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
     {
       "id": "2eyn3bjjdrmr",
-      "n": "星港·回声·M4X",
-      "t": 107.0,
-      "kind": "计时赛",
-      "at": 1797320020438
-    },
-    {
-      "id": "2eyn3bjjdrmr",
-      "n": "星港·回声·M4X",
-      "t": 92.2,
-      "kind": "计时赛",
-      "at": 1797320020438
-    },
-    {
-      "id": "2eyn3bjjdrmr",
       "n": "海岸·旅者·Q8B",
       "t": 90.5,
       "kind": "计时赛",
-      "at": 1797320020437
+      "at": 1797312441197
     },
     {
       "id": "2eyn3bjjdrmr",
       "n": "海岸·旅者·Q8B",
       "t": 91.0,
       "kind": "计时赛",
-      "at": 1797320020437
-    },
-    {
-      "id": "tzwpciflzsd1",
-      "n": "橘色·气泡·T2V",
-      "t": 202.3,
-      "kind": "计时赛",
-      "at": 1797320020437
-    },
-    {
-      "id": "tester_tide_v6k",
-      "n": "潮汐·回响·V6K",
-      "t": 82.0,
-      "kind": "计时赛",
-      "at": 1797320020436
-    },
-    {
-      "id": "legacy_friend809",
-      "n": "海岸·旅者·Q8B",
-      "t": 80.9,
-      "kind": "计时赛",
-      "at": 1797320020436
-    },
-    {
-      "id": "friend_b_862",
-      "n": "夜行·游隼·K3D",
-      "t": 86.2,
-      "kind": "计时赛",
-      "at": 1797320020436
-    },
-    {
-      "id": "tester_tide_v6k",
-      "n": "潮汐·回响·V6K",
-      "t": 87.2,
-      "kind": "计时赛",
-      "at": 1797320020436
-    },
-    {
-      "id": "friend_b_801",
-      "n": "夜行·游隼·K3D",
-      "t": 80.1,
-      "kind": "计时赛",
-      "at": 1797320020435
+      "at": 1797312298536
     }
   ],
   "relay": [
@@ -188,56 +131,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 445,
+      "ms": 42,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 253,
+      "ms": 244,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 334,
+      "ms": 560,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 368,
+      "ms": 43,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2584,
+      "ms": 2503,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2755,
+      "ms": 2659,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 352,
+      "ms": 434,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 31,
+      "ms": 262,
       "code": 200
     }
   ]
