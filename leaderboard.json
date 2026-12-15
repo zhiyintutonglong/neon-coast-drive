@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 15:25",
+  "updated": "2026-12-15 15:26",
   "count": 11,
   "entries": [
     {
@@ -91,17 +91,17 @@
       "duplicate": 20,
       "kind": 5
     },
-    "at": "2026-12-15 15:25:10",
+    "at": "2026-12-15 15:26:09",
     "topics": {
       "neoncoast-v3-lb": 3,
       "neoncoast-v3-lobby": 22
     }
   },
   "bridge": {
-    "at": "2026-12-15 15:25:10",
-    "epoch": 1797319510,
+    "at": "2026-12-15 15:26:09",
+    "epoch": 1797319569,
     "live_count": 9,
-    "relay_ok": 5,
+    "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
@@ -174,49 +174,49 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 824,
+      "ms": 192,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 320,
+      "ms": 149,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 474,
+      "ms": 537,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": false,
-      "ms": 402,
-      "err": "SSLZeroReturnError"
+      "ok": true,
+      "ms": 243,
+      "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2606,
+      "ms": 2575,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2898,
+      "ms": 2624,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 456,
+      "ms": 361,
       "tls": "TLSv1.2"
     },
     {
