@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 17:20",
+  "updated": "2026-12-15 17:21",
   "count": 13,
   "entries": [
     {
@@ -101,22 +101,22 @@
       "https://ntfy.sh"
     ],
     "poll_ok": true,
-    "poll_lines": 97,
-    "score_msgs": 97,
-    "new_runs": 1,
+    "poll_lines": 121,
+    "score_msgs": 121,
+    "new_runs": 0,
     "rejected": {
-      "duplicate": 65,
-      "kind": 31
+      "duplicate": 78,
+      "kind": 43
     },
-    "at": "2026-12-15 17:20:51",
+    "at": "2026-12-15 17:21:50",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 5,
-      "ntfy.sh|neoncoast-v3-lobby": 92
+      "ntfy.sh|neoncoast-v3-lobby": 116
     }
   },
   "bridge": {
-    "at": "2026-12-15 17:20:51",
-    "epoch": 1797326451,
+    "at": "2026-12-15 17:21:50",
+    "epoch": 1797326510,
     "live_count": 13,
     "relay_ok": 6,
     "relay_total": 8
@@ -125,9 +125,44 @@
     {
       "id": "2eyn3bjjdrmr",
       "n": "海岸·旅者·Q8B",
+      "t": 101.0,
+      "kind": "计时赛",
+      "at": 1797326486814
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "星港·回声·M4X",
+      "t": 107.0,
+      "kind": "计时赛",
+      "at": 1797326486814
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "海岸·旅者·Q8B",
+      "t": 92.7,
+      "kind": "计时赛",
+      "at": 1797326486814
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "星港·回声·M4X",
+      "t": 92.2,
+      "kind": "计时赛",
+      "at": 1797326486814
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "海岸·旅者·Q8B",
       "t": 91.0,
       "kind": "计时赛",
-      "at": 1797326435276
+      "at": 1797326486813
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "海岸·旅者·Q8B",
+      "t": 90.5,
+      "kind": "计时赛",
+      "at": 1797326486812
     },
     {
       "id": "friend_b_862",
@@ -144,13 +179,6 @@
       "at": 1797326435276
     },
     {
-      "id": "2eyn3bjjdrmr",
-      "n": "海岸·旅者·Q8B",
-      "t": 90.5,
-      "kind": "计时赛",
-      "at": 1797326435276
-    },
-    {
       "id": "tester_tide_v6k",
       "n": "潮汐·回响·V6K",
       "t": 82.0,
@@ -163,34 +191,6 @@
       "t": 80.1,
       "kind": "计时赛",
       "at": 1797326435274
-    },
-    {
-      "id": "2eyn3bjjdrmr",
-      "n": "星港·回声·M4X",
-      "t": 107.0,
-      "kind": "计时赛",
-      "at": 1797326432473
-    },
-    {
-      "id": "2eyn3bjjdrmr",
-      "n": "星港·回声·M4X",
-      "t": 92.2,
-      "kind": "计时赛",
-      "at": 1797326432472
-    },
-    {
-      "id": "2eyn3bjjdrmr",
-      "n": "海岸·旅者·Q8B",
-      "t": 101.0,
-      "kind": "计时赛",
-      "at": 1797326432472
-    },
-    {
-      "id": "2eyn3bjjdrmr",
-      "n": "海岸·旅者·Q8B",
-      "t": 92.7,
-      "kind": "计时赛",
-      "at": 1797326432472
     },
     {
       "id": "legacy_friend809",
@@ -219,56 +219,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 128,
+      "ms": 306,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 78,
+      "ms": 110,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 261,
+      "ms": 299,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 294,
+      "ms": 106,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2648,
+      "ms": 2717,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2658,
+      "ms": 2657,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 458,
+      "ms": 537,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 214,
+      "ms": 223,
       "code": 200
     }
   ]
