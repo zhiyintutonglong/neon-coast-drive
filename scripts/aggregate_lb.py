@@ -31,8 +31,8 @@ ALIASES = {
     '测试者·乙': '夜行·游隼·K3D',
 }
 
-KEEP = 50          # 权威历史榜保留条数
-LIVE_KEEP = 60     # 同源桥镜像的近期缓存成绩条数
+KEEP = 200         # 权威历史榜保留条数（玩家反复跑单不应把旧成绩挤掉）
+LIVE_KEEP = 200    # 同源桥镜像的近期缓存成绩条数
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'leaderboard.json')
 
 # 与前端 MQTT_ENDPOINTS 逐一对应；服务端视角探测，用于剔除已经彻底死掉的节点
@@ -73,24 +73,34 @@ def valid(d):
 
 
 def rec(d):
-    return {'id': d['id'], 'n': d['n'], 't': round(float(d['t']), 1),
-            'kind': '计时赛',
-            'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
+    o = {'id': d['id'], 'n': d['n'], 't': round(float(d['t']), 1),
+         'kind': '计时赛',
+         'at': d.get('at') or int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)}
+    j = d.get('j')
+    # 每条完赛的唯一成绩号：让「同一玩家两次跑出相同耗时」各自入档。
+    # 旧版成绩/重播包没有 j，仍按 (昵称,耗时) 判重，防 107.0s 反复入档。
+    if isinstance(j, str) and 0 < len(j) <= 32:
+        o['j'] = j
+    return o
 
 
 def add(store, d):
-    """每条完赛是独立记录，一个人可以有很多条（不同耗时）。
-    但同名 + 同耗时一律视为同一次完赛的重播包，只保留最早一条 —— 旧版随机身份
-    与周期回播曾让 107.0s 反复入档，这里必须堵死。"""
+    """每条完赛独立入档：带唯一成绩号 j 的按 j 区分，同耗时两单互不干扰。
+    无 j 的旧包/重播包按 (昵称,耗时) 判重 —— 旧版随机身份与周期回播曾让
+    107.0s 反复入档，这条兼容规则必须保留。"""
     o = rec(d) if d.get('k') == 'score' else None
     if o is None:
         return False
-    key = (o['id'], o['t'])
+    key = (o['id'], o.get('j') or o['t'])
     if key in store:
         return False
-    for x in store.values():
-        if x['n'] == o['n'] and x['t'] == o['t']:
-            return False
+    if o.get('j'):
+        # 唯一成绩号已存在即重播；不因别人同耗时而误杀
+        pass
+    else:
+        for x in store.values():
+            if x['n'] == o['n'] and x['t'] == o['t']:
+                return False
     store[key] = o
     return True
 
@@ -192,25 +202,29 @@ def main():
     relay_ok = sum(1 for r in relay if r['ok'])
 
     cache.sort(key=lambda o: o.get('at') or 0, reverse=True)
-    seen_live, live = set(), []
-    for o in cache:
-        k = (o['n'], o['t'])
-        if k in seen_live:
-            continue
-        seen_live.add(k)
-        live.append(o)
+    seen_j, seen_nt, live = set(), set(), []   # 同源桥同样按唯一成绩号区分同耗时两单
+
+    def live_add(o):
         if len(live) >= LIVE_KEEP:
-            break
+            return
+        k = (o['n'], o['t'])
+        if o.get('j'):
+            kj = (o['n'], o['t'], o['j'])
+            if kj in seen_j:
+                return
+            seen_j.add(kj)
+        else:
+            if k in seen_nt or any(x[0] == o['n'] and x[1] == o['t'] for x in seen_j):
+                return
+            seen_nt.add(k)
+        live.append(o)
+
+    for o in cache:
+        live_add(o)
     # 同源桥补齐权威档：ntfy 缓存是滚动窗口，旧成绩出窗后 live 会缺。
     # 手机即使完全访问不了 ntfy.sh，也应从同源文件拿到完整历史（不只是 entries 那一路）。
     for o in sorted(store.values(), key=lambda x: (x['t'], x.get('at') or 0)):
-        if len(live) >= LIVE_KEEP:
-            break
-        k = (o['n'], o['t'])
-        if k in seen_live:
-            continue
-        seen_live.add(k)
-        live.append(o)
+        live_add(o)
 
     entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
