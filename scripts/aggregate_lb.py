@@ -195,6 +195,7 @@ def main():
                          'rejected': rejected,
                          'at': now.strftime('%Y-%m-%d %H:%M:%S')},
            'bridge': {'at': now.strftime('%Y-%m-%d %H:%M:%S'),
+                      'epoch': int(datetime.datetime.now(datetime.timezone.utc).timestamp()),
                       'live_count': len(live), 'relay_ok': relay_ok, 'relay_total': len(relay)},
            'live': live, 'relay': relay}
     text = json.dumps(doc, ensure_ascii=False, indent=2) + '\n'

@@ -38,7 +38,13 @@ jobs:
               echo "no leaderboard change"
             else
               git commit -m "chore: sync global leaderboard history [skip ci]"
-              git push
+              # 多个 run 并发时 push 可能被拒：rebase 后重试，避免整轮归档失败
+              for a in 1 2 3; do
+                if git push; then break; fi
+                git fetch origin main
+                git rebase origin/main || { git rebase --abort; break; }
+                sleep 3
+              done
             fi
             if [ "$i" -lt 5 ]; then sleep 55; fi
           done
