@@ -65,6 +65,9 @@ html,body{width:100%;height:100%;overflow:hidden;position:fixed;overscroll-behav
 .mini span{font-size:15px;font-weight:400}
 #bDrift{right:122px;top:238px}
 #bReset{left:18px;bottom:176px}
+#bJack{left:18px;bottom:226px;display:none;background:linear-gradient(145deg,rgba(255,212,94,.62),rgba(160,70,30,.42));border-color:rgba(255,212,94,.9);box-shadow:0 0 18px rgba(255,190,80,.45)}
+#bJack.show{display:flex}
+#bJack span{font-size:17px;color:#ffe08a}
 #bJob{right:18px;top:146px}
 #bCar{right:70px;top:146px}
 #bExit{right:122px;top:146px}
@@ -218,6 +221,7 @@ body.menuOpen #menuPanel{padding-top:56px}
  #brake{width:66px;height:66px;right:98px;bottom:20px}
  .mini{width:40px;height:40px;font-size:9px}
  #bDrift{right:14px;bottom:110px;top:auto}#bReset{left:auto;right:60px;bottom:106px}
+ #bJack{left:auto;right:106px;bottom:106px}
  #bJob{right:10px;top:196px}#bMenu{right:54px;top:196px}
 
  #joystick{width:120px;height:120px;bottom:14px;left:10px}
@@ -245,6 +249,7 @@ body.menuOpen #menuPanel{padding-top:56px}
  #net{left:132px;top:10px;font-size:9px}
  #bDrift{right:122px;top:204px}
  #bReset{left:18px;bottom:150px;right:auto}
+ #bJack{left:18px;bottom:200px;right:auto}
  #joystick{width:120px;height:120px;bottom:14px;left:14px}
  #bAttack{right:18px;bottom:112px;width:64px;height:64px}
  #bAttack span{font-size:18px}
@@ -277,6 +282,7 @@ body.menuOpen #menuPanel{padding-top:56px}
     <div id="brake" class="btn">刹车<br>倒车</div>
     <div id="bDrift" class="btn mini"><span>↝</span>漂移</div>
     <div id="bReset" class="btn mini"><span>⟲</span>重置</div>
+    <div id="bJack" class="btn mini"><span>⇄</span>抢车</div>
     <div id="bJob" class="btn mini"><span>◎</span>接单</div>
     <div id="bMenu" class="btn mini"><span>☰</span>菜单</div>
     <div id="bAttack" class="btn"><span>✊</span>攻击</div>
@@ -862,6 +868,7 @@ const CARS=[
   desc:'直线与刹车站 · 高速转向发钝'}
 ];
 const car={pos:new THREE.Vector3(RC(GRID),0,0),yaw:0,v:0,steer:0,slip:0,stuck:0,hitCool:0};
+const HIT_COOL=0.22;   // 碰撞保护：约 0.22s 后可再次判定，支持短时间内连撞两次
 const PALM_FAST_F=0.55;   // 撞树快慢分界：当前车型极速的 55%
 let palmCool=0,palmBlock=0;
 let carType=0, mode='drive', view='chase';
@@ -984,6 +991,51 @@ function stealEntity(s){
   jackCar();
   addWanted(s.kind==='cop'?2:1,s.kind==='cop'?'抢夺警车':'抢夺玩家车辆','theft');
 }
+/* 撞车状态一键抢车：不必先下车再走近，直接把纠缠中的那辆车顺走，
+   并顺带解除撞车状态（卡死计时/纠缠/眩晕），走完整犯罪流程。 */
+function findJackTarget(){
+  const LIM=14*14;let best=null,bd=LIM;
+  const consider=(s,x,z,bonus)=>{
+    let d=(x-car.pos.x)**2+(z-car.pos.z)**2-(bonus||0);
+    if(d<bd){bd=d;best=s;}
+  };
+  for(let i=0;i<traffic.length;i++){
+    const o=traffic[i];if(o.dead||o.hidden)continue;
+    consider({kind:'traffic',o,idx:i},o.p.x,o.p.z,
+      crashTarget&&crashTarget.kind==='traffic'&&crashTarget.o===o?60:0);
+  }
+  for(const a of netActors()){
+    if(!a.ghost&&a.m!=='drive')continue;
+    consider({kind:a.ghost?'ghost':'player',a},a.rx,a.rz,
+      crashTarget&&crashTarget.a===a?60:0);
+  }
+  for(const o of cops){if(!o.active)continue;
+    consider({kind:'cop',o},o.p.x,o.p.z,crashTarget&&crashTarget.o===o?60:0);}
+  return best;
+}
+function jackFromCrash(){
+  if(mode!=='drive'){toast('先回到车上再抢车',1.5);return;}
+  if(downT>0){toast('刚被击倒 · 缓一下',1.2);return;}
+  const s=findJackTarget();
+  if(!s){toast('附近没有可抢的车 · 可点「重置」脱困',2);return;}
+  if(s.kind==='traffic'){
+    const o=s.o;
+    car.pos.copy(o.p);car.yaw=(+o.yaw)||0;car.v=0;
+    carType=Math.floor(Math.random()*CARS.length);o.dead=true;setCar(carType);
+    toast('抢走这辆车 · '+CARS[carType].name,2.2);
+    jackCar();addWanted(1,'偷车','theft');
+  }else stealEntity(s);
+  // 一键抢车同时彻底脱离撞车状态，留一小段免疫防止新位置立刻又撞上
+  car.stuck=0;car.hitCool=0;car.slip=0;crashT=0;crashFrame=-9;crashHint=-9;
+  downT=0;resetGrace=1.0;crashTarget=null;setWheelAngle(0);
+  updateStreams(true);
+  const el=$('bJack');el.classList.remove('show');el.dataset.show='0';
+}
+function updateJackBtn(){
+  const on=mode==='drive'&&(crashT>0.35||(crashFrame>0&&clockT-crashFrame<1.6));
+  const el=$('bJack'),k=on?'1':'0';
+  if(el.dataset.show!==k){el.dataset.show=k;el.classList.toggle('show',on);}
+}
 function toggleExit(){
   if(mode==='drive'){exitCar();return;}
   if(downT>0){toast('刚被击倒 · 缓一下',1.2);return;}
@@ -1067,12 +1119,12 @@ function updateTraffic(dt){
     const dx=o.p.x-car.pos.x,dz=o.p.z-car.pos.z,d2=dx*dx+dz*dz;
     if(resetGrace>0||mode!=='drive'){/* 脱困保护期内跳过全部车车碰撞 */}
     else if(d2<17&&d2>0.001){
-      crashT+=dt;crashFrame=clockT;
+      crashT+=dt;crashFrame=clockT;crashTarget={kind:'traffic',o,idx:i};
       const d=Math.sqrt(d2),nx=dx/d,nz=dz/d,push=4.4-d;
       car.pos.x+=nx*push*0.85; car.pos.z+=nz*push*0.85;
       o.p.x-=nx*push*0.5; o.p.z-=nz*push*0.5;
       // 只在冷却结束时扣一次速，且给交通车一个让行速度，避免两台车贴着互相归零
-      if(car.hitCool<=0){ shake=0.3; beep(130,0.16); car.hitCool=0.5;
+      if(car.hitCool<=0){ shake=0.3; beep(130,0.16); car.hitCool=HIT_COOL;
         car.v*=0.62; o.spd*=0.7;
         if(Math.abs(o.spd)<3)o.spd=(o.spd>=0?1:-1)*7;
         // 撞车只是物理碰撞 + 音效，不再触发通缉；只有抢车才会
@@ -1095,7 +1147,7 @@ const cBeaconB=new THREE.InstancedMesh(BOX,MAT.beaconB,6);
 for(let i=0;i<6;i++)cops.push({p:new THREE.Vector3(),yaw:0,spd:0,active:false,cool:0});
 let wanted=0,escapeT=0,bust=0,policeFlash=0,crimeCool=0,copHitCount=0;
 let pedHitCool=0,downT=0;   // 撞人节流 / 被联机玩家击倒的短暂眩晕
-let crashT=0,resetGrace=0,crashFrame=-9,crashHint=0; // 纠缠计时 / 重置免疫期 / 最近碰撞帧 / 卡住提示节流
+let crashT=0,resetGrace=0,crashFrame=-9,crashHint=0,crashTarget=null; // 纠缠计时 / 重置免疫期 / 最近碰撞帧 / 卡住提示节流 / 纠缠对象
 // 连续抢车才会让警方「加速追击」：窗口内累计次数与热度计时
 const jackTimes=[]; let heat=0;
 const JACK_WINDOW=45,JACK_LIMIT=3,HEAT_TIME=22;
@@ -1709,7 +1761,8 @@ function applyModeUI(){
   $('joystick').classList.toggle('show',footMode);
   $('bAttack').classList.toggle('show',footMode);
   $('bExit').innerHTML='<span>☻</span>'+(footMode?'上车':'下车');
-  if(footMode){joy.x=joy.y=joy.sx=joy.sy=0;joy.id=-1;joy.refYaw=null;$('joyKnob').style.transform='translate(0,0)';}
+  if(footMode){$('bJack').classList.remove('show');$('bJack').dataset.show='0';
+    joy.x=joy.y=joy.sx=joy.sy=0;joy.id=-1;joy.refYaw=null;$('joyKnob').style.transform='translate(0,0)';}
   else{input.jx=0;input.jy=0;}
 }
 
@@ -1801,6 +1854,7 @@ hold($('brake'),()=>input.br=1,()=>input.br=0);
 hold($('bDrift'),()=>input.drift=true,()=>input.drift=false);
 hold($('bAttack'),()=>doAttack());
 hold($('bReset'),()=>resetCar());
+hold($('bJack'),()=>jackFromCrash());
 const JOBS=['race','taxi','escape'];
 hold($('bJob'),()=>{
   const cur=job.type==='finish'?'free':job.type;
@@ -1939,7 +1993,7 @@ function resetCar(){
   const nyaw=alongX?(fx>=0?-Math.PI/2:Math.PI/2):(fz<=0?0:Math.PI);
   car.pos.set(nx,0,nz);car.yaw=nyaw;car.v=0;car.steer=0;
   // 彻底解除撞车状态：清卡死计时、碰撞冷却、纠缠计时、侧滑、眩晕，并给一段碰撞免疫
-  car.stuck=0;car.hitCool=0;car.slip=0;crashT=0;downT=0;resetGrace=1.4;crashHint=-9;
+  car.stuck=0;car.hitCool=0;car.slip=0;crashT=0;downT=0;resetGrace=1.0;crashHint=-9;crashFrame=-9;crashTarget=null;
   setWheelAngle(0);
   // 落点净空：把传送点 10m 内的交通车/警车挪开，避免「刚重置又撞上同一辆」
   const clearAround=(x,z)=>{
@@ -1998,21 +2052,42 @@ function updateCar(dt){
   if(Math.abs(steerAngle)>0.28)car.v*=Math.exp(-0.18*C.steerCost*Math.abs(steerAngle)*clamp(av/20,0,1)*dt);
   const fx=-Math.sin(car.yaw),fz=-Math.cos(car.yaw);
   const grip=drift?C.driftGrip:1;
-  car.pos.x+=fx*car.v*dt*grip;car.pos.z+=fz*car.v*dt*grip;
-  const slipT=clamp(car.steer*(drift?0.34:0.075)*C.slipGain*clamp(av/18,0,1)/C.grip,-0.7,0.7);
-  car.slip=lerp(car.slip,slipT,1-Math.exp(-(drift?5:8)*dt));
   const R=1.40*C.scale;   // 车身半宽 1.05×scale + 余量；严格对齐视觉尺寸
-  for(const b of boxesNear(car.pos.x,car.pos.z)){
-    const nx=clamp(car.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(car.pos.z,b.z-b.hz,b.z+b.hz);
-    let dx=car.pos.x-nx,dz=car.pos.z-nz,d2=dx*dx+dz*dz;
-    if(d2<R*R){
-      let d=Math.sqrt(d2);
-      if(d<0.001){dx=car.pos.x-b.x;dz=car.pos.z-b.z;d=Math.hypot(dx,dz)||1;}
-      const push=R-d+0.05;car.pos.x+=dx/d*push;car.pos.z+=dz/d*push;
-      car.v*=0.35;
-      if(car.hitCool<=0){shake=0.32;beep(120,0.16);car.hitCool=0.4;}
+  /* 连续碰撞：把一帧位移切成 ≤0.7 单位的子步，每步都做建筑推出。
+     旧版只在整帧末检测一次，高速低帧率时一帧就能跨进楼里；而且车中心一旦
+     深入矩形内部，push=R-d 变负会反过来把车吸向楼心，于是「开进房子里」。
+     楼内改为沿最近的立面推出到 R+eps，并清掉朝墙的速度分量。 */
+  const near=boxesNear(car.pos.x,car.pos.z);   // 一帧位移 ≤3，3×3 街区桶足够，不必每子步重查
+  const move=car.v*dt*grip,steps=Math.max(1,Math.ceil(Math.abs(move)/0.7));
+  const sx=fx*move/steps,sz=fz*move/steps;
+  let bumped=false;
+  for(let k=0;k<steps;k++){
+    car.pos.x+=sx;car.pos.z+=sz;
+    for(const b of near){
+      const nx=clamp(car.pos.x,b.x-b.hx,b.x+b.hx),nz=clamp(car.pos.z,b.z-b.hz,b.z+b.hz);
+      let dx=car.pos.x-nx,dz=car.pos.z-nz,d2=dx*dx+dz*dz;
+      if(d2>=R*R)continue;
+      const d=Math.sqrt(d2);
+      if(d<0.001){
+        // 中心已在楼内：选距离最近的四个立面之一，直接放到墙外 R+eps
+        const ex=[Math.abs(car.pos.x-(b.x-b.hx)),Math.abs(car.pos.x-(b.x+b.hx))];
+        const ez=[Math.abs(car.pos.z-(b.z-b.hz)),Math.abs(car.pos.z-(b.z+b.hz))];
+        const m=Math.min(ex[0],ex[1],ez[0],ez[1]);
+        if(m===ex[0]){car.pos.x=b.x-b.hx-R-0.05;dx=-1;dz=0;}
+        else if(m===ex[1]){car.pos.x=b.x+b.hx+R+0.05;dx=1;dz=0;}
+        else if(m===ez[0]){car.pos.z=b.z-b.hz-R-0.05;dx=0;dz=-1;}
+        else{car.pos.z=b.z+b.hz+R+0.05;dx=0;dz=1;}
+      }else{
+        const push=R-d+0.05;car.pos.x+=dx/d*push;car.pos.z+=dz/d*push;
+      }
+      // 速度指向墙内就衰减一次，避免下个子步又钻回去
+      if(!bumped&&(fx*car.v)*dx+(fz*car.v)*dz<0){car.v*=0.35;bumped=true;}
+      else bumped=true;
     }
   }
+  if(bumped&&car.hitCool<=0){shake=0.32;beep(120,0.16);car.hitCool=HIT_COOL;}
+  const slipT=clamp(car.steer*(drift?0.34:0.075)*C.slipGain*clamp(av/18,0,1)/C.grip,-0.7,0.7);
+  car.slip=lerp(car.slip,slipT,1-Math.exp(-(drift?5:8)*dt));
   /* 棕榈树碰撞：快车撞断树、小幅减速；慢车被挡停、树保持不倒。
      用街区网格只查附近的树，不随全图 200 棵线性增长。 */
   palmCool=Math.max(0,palmCool-dt);palmBlock=Math.max(0,palmBlock-dt);
@@ -2028,7 +2103,7 @@ function updateCar(dt){
       p.alive=false;car.v*=0.85;
       updateStreams(true);hitBurst(p.x,p.z,0x63ffa0);floatText('撞断棕榈',p.x,p.z);
       shake=Math.max(shake,0.18);beep(190,0.13);
-      if(car.hitCool<=0)car.hitCool=0.35;
+      if(car.hitCool<=0)car.hitCool=HIT_COOL;
       if(palmCool<=0){palmCool=0.5;toast('高速撞断棕榈 · 轻微减速',1.6);}
     }else{
       // 慢速车：停住并推回接触边缘，树完好；不触发自动脱困
@@ -2045,7 +2120,7 @@ function updateCar(dt){
   }
   car.pos.x=Math.min(car.pos.x,LIM);
   car.pos.x=Math.max(car.pos.x,-LIM);car.pos.z=clamp(car.pos.z,-LIM,LIM);
-  if(car.hitCool>0)car.hitCool-=dt;
+  if(car.hitCool>0)car.hitCool=Math.max(0,car.hitCool-dt);
   if(Math.abs(car.v)<1.2&&th&&palmBlock<=0)car.stuck+=dt;else car.stuck=0;
   if(car.stuck>2)resetCar();
   carGroup.position.copy(car.pos);
@@ -3155,7 +3230,7 @@ function ghostDown(g,byPlayer){
 }
 function ghostHit(g,dmg,kx,kz,byPlayer){
   if(g.ko>0||g.hitCool>0)return false;
-  g.hitCool=0.45;g.hp-=dmg;g.stun=Math.max(g.stun,0.7);
+  g.hitCool=0.28;g.hp-=dmg;g.stun=Math.max(g.stun,0.7);
   g.aggro=6;                       // 挨打后进入反击状态
   g.ox=clamp((g.ox||0)+kx,-16,16);g.oz=clamp((g.oz||0)+kz,-16,16);
   hitBurst(g.x,g.z,0xffa86a);beep(240,0.1);
@@ -3203,7 +3278,7 @@ function updateGhosts(dt){
     // 否则静止贴脸就判定，玩家一下车先失能，根本打不到它。
     const canRam=g.aggro>0||(mode==='drive'&&Math.abs(car.v)>9);
     if(dist2<3.5&&canRam&&g.cool<=0&&downT<=0&&resetGrace<=0){
-      g.cool=2.2;downT=mode==='drive'?0.5:0.9;
+      g.cool=1.1;downT=mode==='drive'?0.5:0.9;
       if(mode==='drive')car.v*=0.55;
       cash=Math.max(0,cash-8);
       shake=0.32;beep(140,0.2);hitBurst(car.pos.x,car.pos.z,0xff6a8a);
@@ -3236,7 +3311,8 @@ function updateNetCollisions(dt){
     const dx=a.rx-car.pos.x,dz=a.rz-car.pos.z,d2=dx*dx+dz*dz;
     if(d2>20||d2<0.01)continue;
     const d=Math.sqrt(d2),kx=dx/d,kz=dz/d;
-    netHitCool=0.85;
+    netHitCool=0.40;
+    crashFrame=clockT;crashT=Math.max(crashT,0.4);crashTarget={kind:a.ghost?'ghost':'player',a};
     car.pos.x-=kx*0.8;car.pos.z-=kz*0.8;car.v*=0.78;shake=0.3;beep(130,0.16);
     if(a.ghost){
       ghostHit(a,34,-kx*3.4,-kz*3.4,true);
@@ -4074,6 +4150,7 @@ function frame(now){
     if(clockT-crashFrame>0.15)crashT=Math.max(0,crashT-dt*0.6);
     if(crashT>0.75&&clockT-crashHint>3){crashHint=clockT;toast('车卡住了 · 点「重置」脱困',2.2);}
     if(crashT<0.15)crashHint=-9;
+    updateJackBtn();
     updatePuffs(dt);updatePickups(dt);updateJob(dt);updateGuide(dt);
     updatePeds(dt);updateHitParts(dt);
     netTick(dt);audioTick();drawHUD(dt);
@@ -4123,6 +4200,8 @@ window.NC_DEBUG=()=>({
     ghosts:netState.ghosts.length,rendered:peerBody.count,id:netState.id},
   heat:+heat.toFixed(1),jacks:jackTimes.length,resetSnap:[+car.pos.x.toFixed(1),+car.pos.z.toFixed(1)],
   carIdx:carType,carSpec:{wheelbase:CARS[carType].wheelbase,maxSteer:CARS[carType].maxSteer,maxYaw:CARS[carType].maxYaw},
+  insideBuilding:boxesNear(car.pos.x,car.pos.z).some(b=>car.pos.x>b.x-b.hx&&car.pos.x<b.x+b.hx&&
+    car.pos.z>b.z-b.hz&&car.pos.z<b.z+b.hz),
   mode,view,gameT:+clockT.toFixed(2),wheelAng:+wheelAng.toFixed(1),steer:+input.steer.toFixed(2),
   camY:+camera.position.y.toFixed(2),fov:+camera.fov.toFixed(1),cockpit:$('cockpit').className,
   camRot:[+camera.rotation.x.toFixed(3),+camera.rotation.y.toFixed(3),+camera.rotation.z.toFixed(3)],
@@ -4152,6 +4231,25 @@ window.NC_P2P=()=>({role:p2p.role,dc:p2p.dc.length,state:p2p.pc?p2p.pc.connectio
   ready:p2p.dc.map(d=>d.readyState),sent:p2p.sent||0,recv:p2p.recv||0});
 window.NC_P2P_SEND=o=>p2p.dc.forEach(d=>{if(d.readyState==='open')d.send(JSON.stringify(o));});
 window.NC_JACK=()=>jackCar();
+window.NC_JACK_CRASH=()=>jackFromCrash();
+window.NC_HITCOOL=()=>HIT_COOL;
+window.NC_TELE_INSIDE=()=>{
+  const b=boxesNear(760,0).find(q=>Math.hypot(q.x-760,q.z)<60);
+  if(!b)return null;
+  car.pos.set(b.x,0,b.z);car.v=0;car.yaw=0;car.stuck=0;car.hitCool=0;resetGrace=0;
+  return [b.x,b.z];
+};
+window.NC_CRASH_TEST=i=>{
+  const o=traffic[i];if(!o||o.dead||o.hidden)return null;
+  o.p.set(car.pos.x+3,0,car.pos.z+1);o.spd=0;o.turnCool=5;
+  return car.hitCool;
+};
+window.NC_CRASH_SIM=()=>{
+  crashT=0.5;crashFrame=clockT;crashTarget=null;
+  return NC_CRASH();
+};
+
+window.NC_JACK_BTN=()=>({show:$('bJack').classList.contains('show'),crashT:+crashT.toFixed(2),target:crashTarget?crashTarget.kind:null});
 window.NC_HEAT=()=>({heat:+heat.toFixed(1),jacks:jackTimes.length});
 window.NC_COPS=()=>cops.filter(o=>o.active).map(o=>+o.spd.toFixed(1));
 window.NC_SET_CAR=t=>setCar(t);
