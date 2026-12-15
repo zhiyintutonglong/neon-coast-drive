@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """聚合全服跑单成绩 → 权威历史榜 leaderboard.json，并产出「同源桥」数据。
 
-数据源：ntfy.sh 公共主题 neoncoast-v3-lb（专用归档）+ neoncoast-v3-lobby（联机大厅广播）。
+数据源：多主机(LB_NTFY_HOSTS) × 双主题（neoncoast-v3-lb 专用归档 + neoncoast-v3-lobby 联机大厅广播）。
 存档：本仓库 leaderboard.json，永久累积；每条完赛独立上榜（只去掉重播包），按耗时升序。
 
 同源桥（V4.1）：GitHub Actions 的出口与玩家手机不同，它能访问公共主题与公共中继。
@@ -20,6 +20,10 @@ TOPIC = os.environ.get('LB_TOPIC', 'neoncoast-v3-lb')
 LOBBY_TOPIC = os.environ.get('LB_LOBBY_TOPIC', 'neoncoast-v3-lobby')
 TOPICS = [(TOPIC, 'all'), (LOBBY_TOPIC, '30m')]
 HOST = os.environ.get('LB_NTFY_HOST', 'https://ntfy.sh')
+# 多个独立上报主机（逗号分隔）：前端 ?lbhost= 与自建中继的写入出口，
+# 归档从每个主机都拉一遍，任何一个可达就能把成绩收进权威档。
+HOSTS = [h.strip().rstrip('/') for h in
+         os.environ.get('LB_NTFY_HOSTS', HOST).split(',') if h.strip()]
 # 旧版昵称 → 项目既定样式；公共主题缓存里仍有旧名重播包，不映射会重新入档
 ALIASES = {
     '海岸·快车': '海岸·旅者·Q8B', '星港·回声': '星港·回声·M4X',
@@ -133,19 +137,21 @@ def main():
     topic_stats = {}
     bodies = []
     # 多源拉取：专用归档主题(since=all) + 联机大厅主题(近 30 分钟，避免上万条心跳)
-    for topic, since in TOPICS:
-        url = HOST + '/' + topic + '/json?poll=1&since=' + since
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
-            with urllib.request.urlopen(req, timeout=25) as r:
-                body = r.read().decode('utf-8', 'replace')
-            bodies.append(body)
-            poll_ok = True
-            topic_stats[topic] = len([x for x in body.splitlines() if x.strip()])
-            poll_lines += topic_stats[topic]
-        except Exception as e:
-            print('ntfy fetch skipped for', topic, ':', e)
-            topic_stats[topic] = 'error:' + type(e).__name__
+    for host in HOSTS:
+        for topic, since in TOPICS:
+            url = host + '/' + topic + '/json?poll=1&since=' + since
+            key = host.rsplit('/', 1)[-1] + '|' + topic
+            try:
+                req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
+                with urllib.request.urlopen(req, timeout=25) as r:
+                    body = r.read().decode('utf-8', 'replace')
+                bodies.append(body)
+                poll_ok = True
+                topic_stats[key] = len([x for x in body.splitlines() if x.strip()])
+                poll_lines += topic_stats[key]
+            except Exception as e:
+                print('ntfy fetch skipped for', key, ':', e)
+                topic_stats[key] = 'error:' + type(e).__name__
     for line in '\n'.join(bodies).splitlines():
         line = line.strip()
         if not line:
@@ -195,12 +201,22 @@ def main():
         live.append(o)
         if len(live) >= LIVE_KEEP:
             break
+    # 同源桥补齐权威档：ntfy 缓存是滚动窗口，旧成绩出窗后 live 会缺。
+    # 手机即使完全访问不了 ntfy.sh，也应从同源文件拿到完整历史（不只是 entries 那一路）。
+    for o in sorted(store.values(), key=lambda x: (x['t'], x.get('at') or 0)):
+        if len(live) >= LIVE_KEEP:
+            break
+        k = (o['n'], o['t'])
+        if k in seen_live:
+            continue
+        seen_live.add(k)
+        live.append(o)
 
     entries = sorted(store.values(), key=lambda o: (o['t'], o.get('at') or 0))[:KEEP]
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
     stamp = now.strftime('%Y-%m-%d %H:%M')
     doc = {'updated': stamp, 'count': len(entries), 'entries': entries,
-           'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
+           'archivist': {'by': 'github-actions', 'topic': TOPIC, 'hosts': HOSTS, 'poll_ok': poll_ok,
                          'poll_lines': poll_lines, 'score_msgs': seen_msgs, 'new_runs': got,
                          'rejected': rejected,
                          'at': now.strftime('%Y-%m-%d %H:%M:%S'), 'topics': topic_stats},
