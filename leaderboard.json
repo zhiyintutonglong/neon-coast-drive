@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 15:08",
+  "updated": "2026-12-15 15:09",
   "count": 9,
   "entries": [
     {
@@ -70,22 +70,21 @@
     "by": "github-actions",
     "topic": "neoncoast-v3-lb",
     "poll_ok": true,
-    "poll_lines": 4,
-    "score_msgs": 4,
+    "poll_lines": 3,
+    "score_msgs": 3,
     "new_runs": 0,
     "rejected": {
-      "duplicate": 3,
-      "kind": 1
+      "duplicate": 3
     },
-    "at": "2026-12-15 15:08:54",
+    "at": "2026-12-15 15:09:53",
     "topics": {
       "neoncoast-v3-lb": 3,
-      "neoncoast-v3-lobby": 1
+      "neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-15 15:08:54",
-    "epoch": 1797318534,
+    "at": "2026-12-15 15:09:53",
+    "epoch": 1797318593,
     "live_count": 2,
     "relay_ok": 6,
     "relay_total": 8
@@ -111,49 +110,49 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 447,
+      "ms": 724,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 173,
+      "ms": 359,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 434,
+      "ms": 782,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 290,
+      "ms": 295,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2748,
+      "ms": 2560,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2602,
+      "ms": 2599,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 283,
+      "ms": 417,
       "tls": "TLSv1.2"
     },
     {
