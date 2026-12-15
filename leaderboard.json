@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 21:12",
+  "updated": "2026-12-15 21:13",
   "count": 14,
   "entries": [
     {
@@ -115,17 +115,17 @@
       "duplicate": 18,
       "kind": 6
     },
-    "at": "2026-12-15 21:12:01",
+    "at": "2026-12-15 21:13:02",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 8,
       "ntfy.sh|neoncoast-v3-lobby": 16
     }
   },
   "bridge": {
-    "at": "2026-12-15 21:12:01",
-    "epoch": 1797340321,
+    "at": "2026-12-15 21:13:02",
+    "epoch": 1797340382,
     "live_count": 14,
-    "relay_ok": 5,
+    "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
@@ -233,56 +233,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 505,
+      "ms": 609,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
-      "ok": false,
-      "ms": 477,
-      "err": "SSLZeroReturnError"
+      "ok": true,
+      "ms": 305,
+      "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 403,
+      "ms": 441,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 344,
+      "ms": 197,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2504,
+      "ms": 2545,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2595,
+      "ms": 4676,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 343,
+      "ms": 277,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 47,
+      "ms": 42,
       "code": 200
     }
   ]
