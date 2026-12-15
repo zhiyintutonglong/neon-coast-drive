@@ -1,6 +1,6 @@
 {
-  "updated": "2026-12-15 17:22",
-  "count": 13,
+  "updated": "2026-12-15 17:25",
+  "count": 14,
   "entries": [
     {
       "id": "friend_b_801",
@@ -68,6 +68,13 @@
     {
       "id": "2eyn3bjjdrmr",
       "n": "海岸·旅者·Q8B",
+      "t": 96.4,
+      "kind": "计时赛",
+      "at": 1797326552699
+    },
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "海岸·旅者·Q8B",
       "t": 101.0,
       "kind": "计时赛",
       "at": 1797320987274
@@ -101,27 +108,34 @@
       "https://ntfy.sh"
     ],
     "poll_ok": true,
-    "poll_lines": 138,
-    "score_msgs": 138,
-    "new_runs": 0,
+    "poll_lines": 141,
+    "score_msgs": 141,
+    "new_runs": 1,
     "rejected": {
-      "duplicate": 88,
+      "duplicate": 90,
       "kind": 50
     },
-    "at": "2026-12-15 17:22:50",
+    "at": "2026-12-15 17:25:42",
     "topics": {
-      "ntfy.sh|neoncoast-v3-lb": 5,
+      "ntfy.sh|neoncoast-v3-lb": 8,
       "ntfy.sh|neoncoast-v3-lobby": 133
     }
   },
   "bridge": {
-    "at": "2026-12-15 17:22:50",
-    "epoch": 1797326570,
-    "live_count": 13,
+    "at": "2026-12-15 17:25:42",
+    "epoch": 1797326742,
+    "live_count": 14,
     "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
+    {
+      "id": "2eyn3bjjdrmr",
+      "n": "海岸·旅者·Q8B",
+      "t": 96.4,
+      "kind": "计时赛",
+      "at": 1797326552699
+    },
     {
       "id": "2eyn3bjjdrmr",
       "n": "海岸·旅者·Q8B",
@@ -219,7 +233,7 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 98,
+      "ms": 794,
       "tls": "TLSv1.2"
     },
     {
@@ -233,42 +247,42 @@
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 800,
+      "ms": 627,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 75,
+      "ms": 300,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2579,
+      "ms": 2576,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2660,
+      "ms": 2631,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 446,
+      "ms": 487,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 224,
+      "ms": 150,
       "code": 200
     }
   ]
