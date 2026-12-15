@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 14:52",
+  "updated": "2026-12-15 14:54",
   "count": 9,
   "entries": [
     {
@@ -77,17 +77,17 @@
       "duplicate": 27,
       "kind": 12
     },
-    "at": "2026-12-15 14:52:14",
+    "at": "2026-12-15 14:54:11",
     "topics": {
       "neoncoast-v3-lb": 3,
       "neoncoast-v3-lobby": 36
     }
   },
   "bridge": {
-    "at": "2026-12-15 14:52:14",
-    "epoch": 1797317534,
+    "at": "2026-12-15 14:54:11",
+    "epoch": 1797317651,
     "live_count": 9,
-    "relay_ok": 6,
+    "relay_ok": 4,
     "relay_total": 8
   },
   "live": [
@@ -160,56 +160,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 579,
+      "ms": 247,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 189,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 2660,
+      "err": "TimeoutError"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 252,
+      "ms": 246,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 188,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 2669,
+      "err": "TimeoutError"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2572,
+      "ms": 2601,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2632,
+      "ms": 2641,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 380,
+      "ms": 358,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 96,
+      "ms": 118,
       "code": 200
     }
   ]
