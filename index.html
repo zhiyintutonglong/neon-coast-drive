@@ -373,6 +373,9 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -2614,7 +2617,7 @@ const httpSeen=new Set(),httpSeenQ=[];
 function httpFresh(msg){
   if(httpSeen.has(msg))return false;
   httpSeen.add(msg);httpSeenQ.push(msg);
-  if(httpSeenQ.length>600){httpSeen.delete(httpSeenQ.shift());}
+  if(httpSeenQ.length>1200){httpSeen.delete(httpSeenQ.shift());}
   return true;
 }
 const httpHealth={fails:0,lastOk:Date.now()};
@@ -2625,8 +2628,12 @@ function httpPoll(){
   const c=netState.chain[netState.ci];if(!c)return;
   httpPolling=true;
   const topics=c.topic+','+LOBBY_NTFY+',neoncoast-v3-sig';
-  fetch(NTFY_BASE+'/'+topics+'/json?poll=1&since=4s',{cache:'no-store'})
-    .then(r=>r.ok?r.text():'').then(txt=>{
+  /* 两处加固：① 后台标签被节流时轮询间隔可能 >4s，窗口放大到 10s 才不漏对方
+     的位置/动作包（httpFresh 会挡掉重复拉到的同一条）；② 被墙的中继常静默挂起，
+     无超时的话 httpPolling 永远为 true，之后再也不轮询，表现就是「假在线、单向同步」；
+     ③ 非 2xx 不能当成功心跳，否则每 1.5s 把 netPublish 累计的 fails 清零，假在线检测永远不触发。 */
+  fetchT(NTFY_BASE+'/'+topics+'/json?poll=1&since=10s',{cache:'no-store'},3000)
+    .then(r=>{if(!r.ok)throw new Error('poll '+r.status);return r.text();}).then(txt=>{
       httpPolling=false;httpOK();
       if(!txt)return;
       for(const line of txt.split('\n')){
@@ -2642,6 +2649,11 @@ function httpPoll(){
 setInterval(()=>{
   if(!started||!netState.on||netState.status!=='online'||netState.kind!=='http')return;
   netPublish();httpPoll();
+  // HTTP 轮询没有 onclose：连续失败说明中继断了。墙钟驱动，切后台也照样判定，
+  // 旧版挂在 frame 上，rAF 一停就永远显示「在线」却收不到任何人。
+  if(httpHealth.fails>=8&&Date.now()-httpHealth.lastOk>12000){
+    httpHealth.fails=0;httpHealth.lastOk=Date.now();netFail();
+  }
 },1500);
 function sigSubscribeFor(code){
   const c=netState.chain[netState.ci];if(!c)return;
@@ -2898,7 +2910,8 @@ function netPublish(){
       fetch(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}}).catch(()=>{});
     }
   }else if(netState.status==='online'&&c&&c.k==='http'){
-    fetch(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,headers:{'Content-Type':'text/plain'}})
+    fetchT(NTFY_BASE+'/'+c.topic,{method:'POST',body:s,
+      headers:{'Content-Type':'text/plain'}},2500)
       .then(r=>{if(r.ok)httpOK();else httpBAD();}).catch(()=>httpBAD());
   }
   // 同时推送给所有 P2P 直连伙伴（握手后不经任何中继）
@@ -3860,7 +3873,7 @@ function netTick(dt){
     if(clockT-netState.lastPub>period){netState.lastPub=clockT;netPublish();}
     // HTTP 路径由独立墙钟定时器驱动（见 httpHeartbeat），不受帧率/后台标签节流影响
     // HTTP 轮询没有 onclose：连续失败才说明中继断了，必须自己触发重连
-    if(c.k==='http'&&httpHealth.fails>=4){httpHealth.fails=0;netFail();return;}
+    // HTTP 假在线判定已移到墙钟心跳（此处挂在 frame 上会被后台节流吞掉）
     if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1&&clockT-netState.lastPing>25){
       netState.lastPing=clockT;try{netState.ws.send(new Uint8Array([0xC0,0x00]));}catch(_){}}
     // 用真实时间而非游戏时钟：低帧率/后台标签下大厅心跳不滞后
@@ -4321,6 +4334,8 @@ window.NC_P2P_SEND=o=>p2p.dc.forEach(d=>{if(d.readyState==='open')d.send(JSON.st
 window.NC_JACK=()=>jackCar();
 window.NC_JACK_CRASH=()=>jackFromCrash();
 window.NC_HITCOOL=()=>HIT_COOL;
+window.NC_HTTP=()=>({polling:httpPolling,fails:httpHealth.fails,
+  lastOkAgo:+(Date.now()-httpHealth.lastOk).toFixed(0),seen:httpSeen.size});
 window.NC_ARCH=()=>({runAt:archState.runAt,ok:archState.ok,age:archiveAge(),late:archiveLate(),unknown:archiveUnknown()});
 window.NC_LBQUEUE_SET=q=>{lbQueue=q;lbQueueSave();return lbQueue.length;};
 window.NC_LBMETA_RESET=()=>{lbMeta2.lastTry=0;lbMeta.lastPoll=0;lbMeta.lastSync=0;};
