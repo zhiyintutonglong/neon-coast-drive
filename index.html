@@ -367,6 +367,7 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -3013,42 +3014,78 @@ const LB_QUEUE_KEY='nc_lb_queue';
 let lbQueue=[];
 try{lbQueue=JSON.parse(localStorage.getItem(LB_QUEUE_KEY)||'[]');}catch(_){}
 function lbQueueSave(){try{localStorage.setItem(LB_QUEUE_KEY,JSON.stringify(lbQueue.slice(-40)));}catch(_){}}
-const lbMeta2={lastTry:0,ok:0,fail:0,host:'',retryHost:0,lastScore:null,uploaded:false,archived:false};
+const lbMeta2={lastTry:0,ok:0,fail:0,host:'',via:'',retryHost:0,lastScore:null,uploaded:false,archived:false};
 function lbHosts(){
-  const a=[LB_NTFY_HOST];
+  /* 根因修复：旧版榜单只认固定 LB_NTFY_HOST(ntfy.sh)，联机走通的自建中继 /
+     当前成功节点完全不共享，手机一旦被挡就永远「还没传出去」。
+     现在把联机已验证可达的通道排到最前，其余候选并行兜底。 */
+  const a=[],c=netState.chain&&netState.chain[netState.ci];
+  if(netState.status==='online'&&c&&(c.k==='http'||c.k==='ntfy'))a.push(c.url||NTFY_BASE);
+  if(NTFY_BASE&&/^https?:\/\//.test(NTFY_BASE))a.push(NTFY_BASE);
+  a.push(LB_NTFY_HOST);
   try{const q=new URLSearchParams(location.search).get('lbntfy2');if(q&&/^https?:\/\//.test(q))a.push(q.replace(/\/$/,''));}catch(_){}
-  return [...new Set(a)];
+  if(netState.chain)for(const q of netState.chain)
+    if((q.k==='http'||q.k==='ntfy')&&q.url)a.push(q.url);
+  return [...new Set(a.filter(x=>/^https?:\/\//.test(x)))].slice(0,6);
+}
+function fetchT(url,opt,ms){
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),ms||2500);
+  return fetch(url,{...opt,signal:ctl.signal}).finally(()=>clearTimeout(tm));
 }
 function lbPost(host,rec){
   const s=JSON.stringify({k:'score',...rec,at:rec.at||Date.now(),r:netState.room});
-  return fetch(host+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
-    headers:{'Content-Type':'text/plain'}}).then(r=>r.ok);
+  // 被墙的主机常常不是快速报错而是静默挂起：必须超时，否则 Promise.all 会一直等它
+  return fetchT(host+'/'+LB_NTFY_TOPIC,{method:'POST',body:s,
+    headers:{'Content-Type':'text/plain'}},2500).then(r=>r.ok);
+}
+/* 一条成绩的所有出口：归档主题（每个候选主机并行）+ 联机已经在用的大厅主题。
+   只要联机能说话，成绩就能出去；任一出口成功即视为已上传。 */
+function lbOutlets(rec){
+  const s=JSON.stringify({k:'score',...rec,at:rec.at||Date.now(),r:netState.room});
+  const ps=[];
+  for(const h of lbHosts())ps.push(lbPost(h,rec).then(ok=>ok?{ok,host:h}:{ok:false,host:h}));
+  const c=netState.chain&&netState.chain[netState.ci];
+  if(netState.status==='online'&&c){
+    if(c.k==='mqtt'&&netState.ws&&netState.ws.readyState===1){
+      try{netState.ws.send(mqPub(LOBBY_TOPIC+'/lb',s));ps.push(Promise.resolve({ok:true,host:'联机大厅(MQTT)'}));}
+      catch(_){ps.push(Promise.resolve({ok:false,host:'联机大厅(MQTT)'}));}
+    }
+    // 无论联机走哪条路，都再试一次大厅 HTTP 出口（自建 ?ntfy= 时尤其有用）
+    ps.push(fetchT(NTFY_BASE+'/'+LOBBY_NTFY,{method:'POST',body:s,
+      headers:{'Content-Type':'text/plain'}},2500).then(r=>({ok:r.ok,host:'联机大厅'}))
+      .catch(()=>({ok:false,host:'联机大厅'})));
+  }
+  return ps;
+}
+function lbTake(rec,force){
+  /* 任一出口成功就立刻结算，绝不等所有主机。旧版 Promise.all 会被一个
+     静默挂起的被墙主机拖住，成绩明明已发出却一直显示「待重发」。 */
+  let any=false;
+  for(const p of lbOutlets(rec))p.then(r=>{
+    if(r.ok){
+      any=true;lbMeta2.ok++;lbMeta2.host=r.host;
+      if(lbMeta2.lastScore&&lbMeta2.lastScore.t===rec.t){lbMeta2.uploaded=true;lbMeta2.via=r.host;}
+      lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();
+    }else lbMeta2.fail++;
+  }).catch(()=>{lbMeta2.fail++;});
+  if(force&&!any){lbQueue.push({id:rec.id,n:rec.n,t:rec.t,kind:rec.kind,at:rec.at||Date.now()});lbQueueSave();}
+  return any;
 }
 function lbArchive(rec){
-  const hosts=lbHosts();
-  // 最近一单的同步状态：面板直接可见，不再让玩家猜「到底传出去没有」
   lbMeta2.lastScore={t:rec.t,n:rec.n,at:rec.at||Date.now()};
-  lbMeta2.uploaded=false;lbMeta2.archived=false;
-  for(const h of hosts)lbPost(h,rec).then(ok=>{
-    if(ok){lbMeta2.ok++;lbMeta2.host=h;
-      if(lbMeta2.lastScore&&lbMeta2.lastScore.t===rec.t)lbMeta2.uploaded=true;
-      lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
-    else lbMeta2.fail++;
-  }).catch(()=>{lbMeta2.fail++;});
-  // 保守入队：稍后由心跳核对并补发，成功上报会自动从队列移除
+  lbMeta2.uploaded=false;lbMeta2.archived=false;lbMeta2.via='';
+  // 完赛立刻广播给在线玩家 / P2P 伙伴 / 同源双标签（不依赖归档是否运行）
+  lbSend({k:'score',...rec,at:rec.at||Date.now(),r:netState.room});
+  // 保守入队：稍后由心跳核对并补发，任一出口成功会自动移除
   lbQueue.push({id:rec.id,n:rec.n,t:rec.t,kind:rec.kind,at:rec.at||Date.now()});lbQueueSave();
+  lbTake(rec,false);
   setTimeout(()=>lbRetryQueue(),1600);
 }
 function lbRetryQueue(){
   if(!lbQueue.length||Date.now()-lbMeta2.lastTry<4000)return;
   lbMeta2.lastTry=Date.now();
-  // 轮转所有上报主机：旧版固定用第一个，第一个被墙时队列永远补发不出去
-  const hs=lbHosts(),h=hs[(lbMeta2.retryHost++)%hs.length],q=lbQueue.slice(-12);
-  for(const rec of q)lbPost(h,rec).then(ok=>{
-    if(ok){lbMeta2.ok++;lbMeta2.host=h;
-      lbQueue=lbQueue.filter(x=>!(x.id===rec.id&&x.t===rec.t&&x.n===rec.n));lbQueueSave();}
-    else lbMeta2.fail++;
-  }).catch(()=>{lbMeta2.fail++;});
+  // 所有出口并行补发，不再固定轮转第一个（第一个被墙时队列永远出不去）
+  for(const rec of lbQueue.slice(-12))lbTake(rec,false);
 }
 /* 全服同步心跳：10s 驱动，缓存 20s、面板打开 8s、同源存档 30s。
    旧版 setInterval(60s) 与 lbSync 内 60s 节流边界竞争，定时器抖动几毫秒就被
@@ -3102,8 +3139,12 @@ let lbPolling=false;
 function lbPollLive(fromTick){
   if(lbPolling)return;
   lbPolling=true;lbMeta.lastPoll=Date.now();
-  fetch(LB_NTFY_HOST+'/'+LB_NTFY_TOPIC+'/json?poll=1&since=all',{cache:'no-store'})
-    .then(r=>r.ok?r.text():'').then(txt=>{
+  const urls=[];
+  for(const h of lbHosts())urls.push(h+'/'+LB_NTFY_TOPIC+'/json?poll=1&since=all');
+  // 联机大厅主题里也带完赛广播：归档停摆时在线玩家照样看得到新成绩
+  if(NTFY_BASE)urls.push(NTFY_BASE+'/'+LOBBY_NTFY+'/json?poll=1&since=all');
+  Promise.all(urls.map(u=>fetchT(u,{cache:'no-store'},3500).then(r=>r.ok?r.text():'').catch(()=>'')))
+    .then(parts=>parts.join('\n')).then(txt=>{
       lbPolling=false;
       if(!txt){lbMeta.at=Date.now();return;}
       let n=0,added=0;
@@ -3164,19 +3205,23 @@ function renderRank(){
   if(ni&&document.activeElement!==ni)ni.value=lbPname;
   const sy=$('rankSync');
   if(sy){
-    const q=lbQueue.length,L=lbMeta2.lastScore;
+    const q=lbQueue.length,L=lbMeta2.lastScore,hs=lbHosts().length;
+    const late=archiveAge()!==null&&archiveAge()>900;
     let msg='';
     if(L){
-      const st=lbMeta2.archived?'<b>已进全服榜</b>':(lbMeta2.uploaded?'<b>已上传</b> · 等待下一次归档（最多 5 分钟）':
-        '<b>还没传出去</b> · 正在自动重发');
+      const st=lbMeta2.archived?'<b>已进全服榜</b>':
+        (lbMeta2.uploaded?'<b>已上传</b> · 经'+(lbMeta2.via||'公共通道')+
+          (late?' · 归档延迟中，成绩仍会经联机大厅互播':' · 等待归档'):
+          '<b>还没传出去</b> · '+hs+' 条出口正在自动重发');
       msg='本次成绩 <b>'+L.t.toFixed(1)+'s</b> · '+st;
     }else msg='跑完 9 门计时赛，这里会显示本单同步状态';
     if(q)msg+=' · 待重发 '+q+' 单';
     sy.className=lbMeta2.archived?'ok':'';
     sy.innerHTML=msg+'<span id="rankRetry" class="btn">立即重试</span>';
     const rb=$('rankRetry');
-    if(rb)rb.onclick=()=>{lbMeta2.lastTry=0;lbRetryQueue();
-      if(L&&!lbMeta2.uploaded)lbArchive({id:lbPid,n:lbPname,t:L.t,kind:'计时赛',at:L.at});
+    if(rb)rb.onclick=()=>{lbMeta2.lastTry=0;
+      for(const rec of lbQueue.slice(-12))lbTake(rec,false);
+      if(!lbQueue.length&&L&&!lbMeta2.uploaded)lbTake({id:lbPid,n:lbPname,t:L.t,kind:'计时赛',at:L.at},false);
       toast('已重新发起同步',1.6);setTimeout(renderRank,500);};
   }
   $('rankEmpty').style.display=list.length?'none':'block';

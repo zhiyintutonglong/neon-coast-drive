@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """聚合全服跑单成绩 → 权威历史榜 leaderboard.json，并产出「同源桥」数据。
 
-数据源：ntfy.sh 公共主题 neoncoast-v3-lb 的缓存消息（前端每次完赛 POST 一份）。
+数据源：ntfy.sh 公共主题 neoncoast-v3-lb（专用归档）+ neoncoast-v3-lobby（联机大厅广播）。
 存档：本仓库 leaderboard.json，永久累积；每条完赛独立上榜（只去掉重播包），按耗时升序。
 
 同源桥（V4.1）：GitHub Actions 的出口与玩家手机不同，它能访问公共主题与公共中继。
@@ -15,6 +15,10 @@ import json, urllib.request, datetime, os, socket, ssl, time
 from concurrent.futures import ThreadPoolExecutor
 
 TOPIC = os.environ.get('LB_TOPIC', 'neoncoast-v3-lb')
+# 成绩的第二条腿：前端完赛时同时往「联机已经在用的大厅主题」广播一份。
+# 手机若 POST 不到专用归档主题、却能维持联机心跳，归档仍能从大厅把成绩捞回来。
+LOBBY_TOPIC = os.environ.get('LB_LOBBY_TOPIC', 'neoncoast-v3-lobby')
+TOPICS = [(TOPIC, 'all'), (LOBBY_TOPIC, '30m')]
 HOST = os.environ.get('LB_NTFY_HOST', 'https://ntfy.sh')
 # 旧版昵称 → 项目既定样式；公共主题缓存里仍有旧名重播包，不映射会重新入档
 ALIASES = {
@@ -122,50 +126,56 @@ def main():
             if valid({'k': 'score', **e}):
                 add(store, {'k': 'score', **e})
 
-    url = HOST + '/' + TOPIC + '/json?poll=1&since=all'
     got = 0
     poll_ok, poll_lines = False, 0
     seen_msgs, rejected = 0, {}
     cache = []           # 同源桥：缓存里的全部合法成绩（按时间倒序）
-    try:
-        req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
-        with urllib.request.urlopen(req, timeout=25) as r:
-            body = r.read().decode('utf-8', 'replace')
-        poll_ok = True
-        poll_lines = len([x for x in body.splitlines() if x.strip()])
-        for line in body.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                ev = json.loads(line)
-            except Exception:
-                rejected['bad_event'] = rejected.get('bad_event', 0) + 1
-                continue
-            msg = ev.get('message')
-            if not isinstance(msg, str) or len(msg) > 4096:
-                rejected['no_message'] = rejected.get('no_message', 0) + 1
-                continue
-            seen_msgs += 1
-            try:
-                d = json.loads(msg)
-            except Exception:
-                rejected['bad_json'] = rejected.get('bad_json', 0) + 1
-                continue
-            if isinstance(d, dict) and isinstance(d.get('n'), str):
-                d['n'] = ALIASES.get(d['n'], d['n'])
-            if not valid(d):
-                k = 'kind' if d.get('kind') != '计时赛' else 'invalid_fields'
-                rejected[k] = rejected.get(k, 0) + 1
-                continue
-            cache.append(rec(d))
-            if add(store, d):
-                got += 1
-            else:
-                rejected['duplicate'] = rejected.get('duplicate', 0) + 1
-    except Exception as e:
-        print('ntfy fetch skipped:', e)
-
+    topic_stats = {}
+    bodies = []
+    # 多源拉取：专用归档主题(since=all) + 联机大厅主题(近 30 分钟，避免上万条心跳)
+    for topic, since in TOPICS:
+        url = HOST + '/' + topic + '/json?poll=1&since=' + since
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'neon-coast-lb/1.0'})
+            with urllib.request.urlopen(req, timeout=25) as r:
+                body = r.read().decode('utf-8', 'replace')
+            bodies.append(body)
+            poll_ok = True
+            topic_stats[topic] = len([x for x in body.splitlines() if x.strip()])
+            poll_lines += topic_stats[topic]
+        except Exception as e:
+            print('ntfy fetch skipped for', topic, ':', e)
+            topic_stats[topic] = 'error:' + type(e).__name__
+    for line in '\n'.join(bodies).splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            ev = json.loads(line)
+        except Exception:
+            rejected['bad_event'] = rejected.get('bad_event', 0) + 1
+            continue
+        msg = ev.get('message')
+        if not isinstance(msg, str) or len(msg) > 4096:
+            rejected['no_message'] = rejected.get('no_message', 0) + 1
+            continue
+        seen_msgs += 1
+        try:
+            d = json.loads(msg)
+        except Exception:
+            rejected['bad_json'] = rejected.get('bad_json', 0) + 1
+            continue
+        if isinstance(d, dict) and isinstance(d.get('n'), str):
+            d['n'] = ALIASES.get(d['n'], d['n'])
+        if not valid(d):
+            k = 'kind' if d.get('kind') != '计时赛' else 'invalid_fields'
+            rejected[k] = rejected.get(k, 0) + 1
+            continue
+        cache.append(rec(d))
+        if add(store, d):
+            got += 1
+        else:
+            rejected['duplicate'] = rejected.get('duplicate', 0) + 1
     # 服务端视角的中继连通探测：用于剔除死节点；不代表玩家手机网络可达
     try:
         with ThreadPoolExecutor(max_workers=8) as ex:
@@ -193,7 +203,7 @@ def main():
            'archivist': {'by': 'github-actions', 'topic': TOPIC, 'poll_ok': poll_ok,
                          'poll_lines': poll_lines, 'score_msgs': seen_msgs, 'new_runs': got,
                          'rejected': rejected,
-                         'at': now.strftime('%Y-%m-%d %H:%M:%S')},
+                         'at': now.strftime('%Y-%m-%d %H:%M:%S'), 'topics': topic_stats},
            'bridge': {'at': now.strftime('%Y-%m-%d %H:%M:%S'),
                       'epoch': int(datetime.datetime.now(datetime.timezone.utc).timestamp()),
                       'live_count': len(live), 'relay_ok': relay_ok, 'relay_total': len(relay)},

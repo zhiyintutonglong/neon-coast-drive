@@ -25,6 +25,8 @@ jobs:
         with:
           python-version: '3.11'
       # GitHub cron 最小粒度 5 分钟；一个 run 内每分钟归档一次，连续覆盖整个间隔。
+      # 归档源：专用成绩主题 + 联机大厅广播主题（手机被挡时仍能捞回成绩）
+      # push 本文件以重新注册 schedule，避免仅靠外部 dispatch 兜底
       # 脚本按实质内容决定是否提交，无新成绩时不会推送、不会触发 Pages 重建。
       - name: Aggregate every minute for 5 minutes
         run: |
