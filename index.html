@@ -2241,7 +2241,7 @@ function closeWs(){
 /* 并行竞速：一批同时探测多个候选，谁先握手成功就用谁，其余立即关闭。
    旧版逐个 2.6s 超时 + 240ms 间隔，8 个候选最坏 20 秒以上；现在一批覆盖 3 个。 */
 const RACE_N=4,RACE_TIMEOUT=4200;
-const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0};
+const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0,lastToast:0};
 function netOffline(){
   // 用到手的服务端探测结果重排候选，下次重连优先试活着的节点
   if(bridgeState.relay.length){buildChain();netState.ci=0;}
@@ -2250,7 +2250,11 @@ function netOffline(){
   // 旧版到这里就永久离线，网络恢复也不会再试 —— 这是「时不时连不上」的主因
   netRace.backoff=Math.min(30000,Math.max(6000,(netRace.backoff||0)*1.6));
   netRace.retryAt=Date.now()+netRace.backoff;
-  toast('公共联机节点不可达 · 自动重试中 · 也可用「直连」邀请链接',3);
+  // 离线重试每 6~30 秒一次：每次都弹 toast 会打断单机玩家，状态条已常显，提示做节流
+  if(Date.now()-(netRace.lastToast||0)>90000){
+    netRace.lastToast=Date.now();
+    toast('公共联机节点不可达 · 自动重试中 · 也可用「直连」邀请链接',3);
+  }
 }
 function netConnect(){
   if(!netState.on||!started)return;
@@ -2407,7 +2411,7 @@ function sigSubscribe(){
 }
 function netOnline(label){
   if(netState.status==='online'&&netState.kind===netState.chain[netState.ci].k)return;
-  netState.status='online';netRace.retryAt=0;netRace.backoff=0;
+  netState.status='online';netRace.retryAt=0;netRace.backoff=0;netRace.lastToast=0;
   if(netState.ws&&netState.ws._ck){clearTimeout(netState.ws._ck);netState.ws._ck=null;}
   sigSubscribe();netPublish();publishLobby();netStatus();
   // 榜单：新人上线喊一声，在线玩家回播各自最佳；自己也播一次个人最佳
