@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 17:47",
+  "updated": "2026-12-15 17:48",
   "count": 14,
   "entries": [
     {
@@ -108,22 +108,22 @@
       "https://ntfy.sh"
     ],
     "poll_ok": true,
-    "poll_lines": 112,
-    "score_msgs": 112,
+    "poll_lines": 93,
+    "score_msgs": 93,
     "new_runs": 0,
     "rejected": {
-      "duplicate": 70,
-      "kind": 42
+      "duplicate": 62,
+      "kind": 31
     },
-    "at": "2026-12-15 17:47:54",
+    "at": "2026-12-15 17:48:53",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 8,
-      "ntfy.sh|neoncoast-v3-lobby": 104
+      "ntfy.sh|neoncoast-v3-lobby": 85
     }
   },
   "bridge": {
-    "at": "2026-12-15 17:47:54",
-    "epoch": 1797328074,
+    "at": "2026-12-15 17:48:53",
+    "epoch": 1797328133,
     "live_count": 14,
     "relay_ok": 6,
     "relay_total": 8
@@ -233,49 +233,49 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 595,
+      "ms": 585,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 328,
+      "ms": 183,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 586,
+      "ms": 271,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 340,
+      "ms": 181,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2677,
+      "ms": 2529,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2803,
+      "ms": 2594,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 408,
+      "ms": 281,
       "tls": "TLSv1.2"
     },
     {
