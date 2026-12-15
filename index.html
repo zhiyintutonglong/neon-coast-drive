@@ -359,6 +359,7 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -2265,8 +2266,12 @@ const RACE_N=4,RACE_TIMEOUT=4200;
 const netRace={token:0,winMs:0,retried:null,batch:[],since:0,retryAt:0,backoff:0,lastToast:0};
 function netOffline(){
   // 用到手的服务端探测结果重排候选，下次重连优先试活着的节点
-  if(bridgeState.relay.length){buildChain();netState.ci=0;}
-  else netState.ci=Math.max(0,netState.chain.length-1);
+  if(bridgeState.relay.length)buildChain();
+  // 长跑日志：抖动恢复后常被「上次成功的 ntfy WSS」带偏，而移动网络上
+  // 普通 HTTPS 短请求通过率最高。离线态强制把 HTTP 443 轮询提到首位。
+  const hi=netState.chain.findIndex(q=>q.k==='http');
+  if(hi>0)netState.chain.unshift(netState.chain.splice(hi,1)[0]);
+  netState.ci=0;
   netState.status='offline';netState.kind='offline';netStatus();
   // 旧版到这里就永久离线，网络恢复也不会再试 —— 这是「时不时连不上」的主因
   netRace.backoff=Math.min(30000,Math.max(6000,(netRace.backoff||0)*1.6));
@@ -2277,6 +2282,23 @@ function netOffline(){
     toast('公共联机节点不可达 · 自动重试中 · 也可用「直连」邀请链接',3);
   }
 }
+/* 离线快速恢复探针：长跑日志里中继抖动 30s 恢复后，backoff 有时还要 6~30s，
+   玩家最多等近 1 分钟才重连。用一次极轻的 HTTPS GET 每 2.5s 探首选节点，
+   通了立刻竞速连接，不必等 backoff 到期。墙钟定时器，切后台照样工作。 */
+let offlineProbing=false;
+function offlineProbe(){
+  if(offlineProbing||!started||!netState.on||netState.status!=='offline')return;
+  const c=netState.chain[0];if(!c||c.k!=='http')return;
+  offlineProbing=true;
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),1800);
+  fetch(NTFY_BASE+'/'+c.topic+'/json?poll=1&since=1s',{cache:'no-store',signal:ctl.signal})
+    .then(r=>{clearTimeout(tm);offlineProbing=false;
+      if(r.ok&&netState.status==='offline'&&!p2p.dc.length){
+        netRace.retryAt=0;netRace.backoff=0;netState.ci=0;
+        netState.status='connecting';netConnect();
+      }}).catch(()=>{clearTimeout(tm);offlineProbing=false;});
+}
+setInterval(offlineProbe,2500);
 function netConnect(){
   if(!netState.on||!started)return;
   if(!netState.chain.length)buildChain();
@@ -2935,7 +2957,7 @@ function submitScore(t,kind){
 function renderRank(){
   const list=lbTop(10),box=$('rankList');
   $('rankNote').textContent='联网历史榜 · 全服玩家计时赛 9 门完赛记录，每条完赛独立上榜，耗时越短越靠前。'+
-    (lbMeta.updated?'存档更新 '+lbMeta.updated+' · '+lbMeta.synced+' 条':'正在同步服务端历史…')+
+    (lbMeta.updated?'历史档 '+lbMeta.updated+' · 榜内 '+lbState.map.size+' 条':'正在同步服务端历史…')+
     (lbMeta.live?' · 近期上报 '+lbMeta.live+' 条':'')+
     (lbMeta.at?' · 最近同步 '+new Date(lbMeta.at).toLocaleTimeString('zh-CN',{hour12:false}):'')+
     ' · 每 8 秒刷新（面板打开时） / 同源桥 10 秒'+
@@ -3532,7 +3554,7 @@ function netStatus(){
     const m=(!lobbyState.forced&&!linked&&netState.status==='online'&&netState.peers.size===0)?'匹配路人 · ':'';
     s='R'+netState.room+' · '+(kn?kn+' · ':'')+m+real+' 真人 / '+gh+' 模拟'+ls;
   }
-  else s='离线 · '+gh+' 模拟 · 可点直连';
+  else s='离线 · '+gh+' 模拟 · 自动重连中 · 可点直连';
   if(el.dataset.s!==s){el.dataset.s=s;$('netTxt').textContent=s;}
   $('bNet').style.background=netState.status==='online'?'linear-gradient(145deg,rgba(99,255,160,.34),rgba(20,100,70,.2))':'';
   $('bP2P').style.background=linked?'linear-gradient(145deg,rgba(126,240,255,.4),rgba(20,80,120,.2))':'';
