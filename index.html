@@ -360,6 +360,7 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -542,7 +543,7 @@ const MAT={
  foam:new THREE.MeshBasicMaterial({color:0xbfe9f2,transparent:true,opacity:0.35}),
  rail:new THREE.MeshLambertMaterial({color:0xe9e2d2}),
  roof:new THREE.MeshLambertMaterial({color:0x8d8a96}),
- palm:new THREE.MeshBasicMaterial({color:0x46b071,side:THREE.DoubleSide}),
+ palm:new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide}),
  trunk:new THREE.MeshLambertMaterial({color:0x9b7048}),
  pole:new THREE.MeshLambertMaterial({color:0x4a4b60}),
  lamp:new THREE.MeshBasicMaterial({color:0xffdd93}),
@@ -569,8 +570,14 @@ const MAT={
  headGlow:new THREE.MeshBasicMaterial({map:glowTex,color:0xffe6a8,transparent:true,
    blending:THREE.AdditiveBlending,depthWrite:false,opacity:0,fog:false})
 };
-const BCOL=[0xf3a7b8,0x9ad7e8,0xf6e2c8,0x8fa9d8,0xe6c49a];
-const bMats=BCOL.map(c=>new THREE.MeshLambertMaterial({color:c,map:winTex,emissive:0x998055,emissiveMap:winTex,emissiveIntensity:0.72}));
+/* 建筑外墙用中性基色 + 逐实例颜色：颜色不再被 5 个材质槽锁死，
+   同一批 draw call 里就能混搭十几种楼面色，且保留窗格发光贴图。 */
+const BCOL=[0xf3a7b8,0x9ad7e8,0xf6e2c8,0x8fa9d8,0xe6c49a,0xc7b6f0,0x9fe3c8,0xf0b9a0,0xa8c4e8,0xe8d9a8];
+const bMat=new THREE.MeshLambertMaterial({color:0xffffff,map:winTex,emissive:0x998055,emissiveMap:winTex,emissiveIntensity:0.72});
+const MAT_FOLIAGE=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide,emissive:0x0a1e12});
+const MAT_CANOPY=new THREE.MeshLambertMaterial({color:0xffffff,flatShading:true,emissive:0x0a1a10});
+const MAT_CROWN=new THREE.MeshStandardMaterial({color:0x8fa8c8,metalness:0.72,roughness:0.34,envMapIntensity:1.4});
+const MAT_ANT=new THREE.MeshLambertMaterial({color:0x596680});
 const BOX=new THREE.BoxGeometry(1,1,1);
 const dummy=new THREE.Object3D();
 const tmpM=new THREE.Matrix4(),tmpV=new THREE.Vector3(),tmpP=new THREE.Vector3();
@@ -615,15 +622,21 @@ function stream(geo,mat,cap,colored){
   scene.add(m);
   const s={mesh:m,cap,colored,n:0}; streams.push(s); return streams.length-1;
 }
-const S_B0=stream(BOX,bMats[0],130), S_B1=stream(BOX,bMats[1],130),
-      S_B2=stream(BOX,bMats[2],130), S_B3=stream(BOX,bMats[3],130), S_B4=stream(BOX,bMats[4],130);
-const S_ROOF=stream(BOX,MAT.roof,130), S_NEON=stream(BOX,MAT.neon,110,true);
-const S_TRUNK=stream(new THREE.CylinderGeometry(0.22,0.36,6.5,5),MAT.trunk,100);
-const S_LEAF=stream(leafGeo(),MAT.palm,100);
+const S_B0=stream(BOX,bMat,190,true), S_B1=stream(BOX,bMat,190,true),
+      S_B2=stream(BOX,bMat,190,true), S_B3=stream(BOX,bMat,190,true), S_B4=stream(BOX,bMat,190,true);
+const S_ROOF=stream(BOX,MAT.roof,170), S_NEON=stream(BOX,MAT.neon,170,true);
+const S_SETBACK=stream(BOX,bMat,150,true);          // 阶梯楼退台 / 裙房上层
+const S_CROWN=stream(BOX,MAT_CROWN,90,true);        // 楼顶冠饰、女儿墙
+const S_ANT=stream(BOX,MAT_ANT,90);                 // 天线 / 桅杆
+const S_TRUNK=stream(new THREE.CylinderGeometry(0.22,0.36,6.5,5),MAT.trunk,220);
+const S_TRUNK2=stream(new THREE.CylinderGeometry(0.28,0.46,3.4,5),MAT.trunk,220,true);
+const S_LEAF=stream(leafGeo(),MAT.palm,260,true);   // 棕榈叶簇，逐实例调色
+const S_CONE=stream(new THREE.ConeGeometry(1,1,7),MAT_FOLIAGE,220,true);     // 锥形柏
+const S_BUSH=stream(new THREE.IcosahedronGeometry(1,0),MAT_CANOPY,220,true);  // 阔叶团树/花树
 const S_POLE=stream(BOX,MAT.pole,180), S_LAMP=stream(BOX,MAT.lamp,180);
 const S_RAIL=stream(BOX,MAT.rail,50), S_FOAM=stream(BOX,MAT.foam,50);
 const glowGeo=new THREE.PlaneGeometry(1,1);glowGeo.rotateX(-Math.PI/2);
-const S_GLOW=stream(glowGeo,MAT.glow,300,true);
+const S_GLOW=stream(glowGeo,MAT.glow,380,true);
 // 远景剪影不参与流式裁剪：常驻一圈低面数盒体，遮住地图边界
 const farMesh=new THREE.InstancedMesh(BOX,MAT.far,40);
 farMesh.frustumCulled=false;scene.add(farMesh);
@@ -650,37 +663,117 @@ function palmsNear(x,z){
   }
   return out;
 }
-function add(s,bi,bj,d){ buckets[bi*GRID+bj].push({s,d}); }
+function add(s,bi,bj,d){
+  if(streams[s].colored&&d.c===undefined)d.c=0xffffff;
+  buckets[bi*GRID+bj].push({s,d});
+}
 
 /* ---------- 世界生成 ---------- */
 (function buildWorld(){
-  const NCOL=[0xff5fa8,0x6ee7ff,0xffd45e,0xa47bff,0x63ffa0];
+  const NCOL=[0xff5fa8,0x6ee7ff,0xffd45e,0xa47bff,0x63ffa0,0xff8a5c,0x7affd8];
+  const ARCH=['塔楼','板楼','阶梯楼','双塔','裙房塔'];
+  const TREE=['高棕榈','扇叶矮棕','锥形柏','阔叶团树','双干棕榈'];
+  const worldStats={arch:{},tree:{},colors:new Set()};
+  const BS=[S_B0,S_B1,S_B2,S_B3,S_B4];
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  const col=(i,j)=>{
+    // 街区分区配色：中心偏冷蓝紫、外圈偏暖粉橙，再叠少量随机跳色
+    const r=Math.hypot(i-GRID/2,j-GRID/2)/(GRID*0.7);
+    const pool=r<0.45?[1,3,6,8,9]:[0,2,4,5,7];
+    return BCOL[Math.random()<0.22?Math.floor(Math.random()*BCOL.length):pick(pool)];
+  };
+  const neonAt=(i,j,x,z,w,d,h,c,vertical)=>{
+    const side=Math.random()<0.5;
+    const nx=x+(side?w/2+0.18:0),nz=z+(side?0:d/2+0.18);
+    // 竖招牌是贴立面的细光带，不是一整面发光墙：高度封顶 12，宽度封顶 1.8
+    const vh=clamp(h*0.32,5,12);
+    add(S_NEON,i,j,{x:nx,y:vertical?clamp(h*0.55,4,h-2):rand(3,Math.min(8,h*0.6)),z:nz,
+      sx:vertical?(side?0.34:1.7):(side?0.32:w*0.6),sy:vertical?vh:0.45,
+      sz:vertical?(side?1.7:0.34):(side?d*0.6:0.32),c});
+    add(S_GLOW,i,j,{x:nx+(side?4:0),y:0.07,z:nz+(side?0:4),
+      sx:side?13:20,sy:1,sz:side?20:13,c});
+  };
+  const solid=(i,j,stream,x,y,z,w,h,d,c,collide)=>{
+    add(stream,i,j,{x,y,z,sx:w,sy:h,sz:d,c});
+    if(collide!==false)buildings[i*GRID+j].push({x,z,hx:w/2,hz:d/2,h});
+    if(c!==undefined)worldStats.colors.add(c);
+  };
   for(let i=0;i<GRID;i++)for(let j=0;j<GRID;j++){
     const bx=BC(i),bz=BC(j),n=2+((i*7+j*3)%3);
     for(let b=0;b<n;b++){
-      const w=rand(12,24),d=rand(12,24),h=rand(9,52),x=bx+rand(-9,9),z=bz+rand(-9,9);
-      const g=Math.floor(Math.random()*5);
-      add([S_B0,S_B1,S_B2,S_B3,S_B4][g],i,j,{x,y:h/2,z,sx:w,sy:h,sz:d});
-      buildings[i*GRID+j].push({x,z,hx:w/2,hz:d/2,h});
-      if(Math.random()<0.45) add(S_ROOF,i,j,{x,y:h+0.9,z,sx:w*0.35,sy:1.8,sz:d*0.35});
-      if(Math.random()<0.42){
-        const side=Math.random()<0.5,col=NCOL[Math.floor(Math.random()*NCOL.length)];
-        const nx=x+(side?w/2+0.18:0),nz=z+(side?0:d/2+0.18);
-        add(S_NEON,i,j,{x:nx,y:rand(3,8),z:nz,
-          sx:side?0.32:w*0.6,sy:0.45,sz:side?d*0.6:0.32,c:col});
-        // 霓虹在路面洒下的彩色光斑
-        add(S_GLOW,i,j,{x:nx+(side?4:0),y:0.07,z:nz+(side?0:4),
-          sx:side?13:20,sy:1,sz:side?20:13,c:col});
+      const x=bx+rand(-9,9),z=bz+rand(-9,9),c=col(i,j),nc=pick(NCOL);
+      const arch=(i*3+j*5+b*7)%ARCH.length;
+      const A=ARCH[arch];worldStats.arch[A]=(worldStats.arch[A]||0)+1;
+      const slot=BS[(i+j+b)%BS.length];
+      if(A==='塔楼'){
+        const w=rand(10,16),d=rand(10,16),h=rand(46,80);
+        solid(i,j,slot,x,h/2,z,w,h,d,c);
+        for(let k=1;k<=2;k++)solid(i,j,S_SETBACK,x,h+k*1.6,z,w*(1-0.24*k),3.2,d*(1-0.24*k),c,false);
+        add(S_CROWN,i,j,{x,y:h+6.6,z,sx:w*0.62,sy:0.7,sz:d*0.62,c:0x9fb8d8});
+        add(S_ANT,i,j,{x,y:h+11,z,sx:0.28,sy:9,sz:0.28});
+        neonAt(i,j,x,z,w,d,h,nc,true);
+      }else if(A==='板楼'){
+        const w=rand(20,30),d=rand(12,20),h=rand(10,22);
+        solid(i,j,slot,x,h/2,z,w,h,d,c);
+        add(S_ROOF,i,j,{x,y:h+0.9,z,sx:w*0.35,sy:1.8,sz:d*0.35});
+        add(S_CROWN,i,j,{x,y:h+2,z,sx:w*0.12,sy:2.4,sz:d*0.12,c:0x8fa8c8});
+        if(Math.random()<0.6)neonAt(i,j,x,z,w,d,h,nc,false);
+      }else if(A==='阶梯楼'){
+        const w=rand(16,24),d=rand(16,24),h=rand(20,40);
+        solid(i,j,slot,x,h/2,z,w,h,d,c);
+        solid(i,j,S_SETBACK,x,h+4,z,w*0.68,8,d*0.68,c,false);
+        solid(i,j,S_SETBACK,x,h+12,z,w*0.42,8,d*0.42,c,false);
+        add(S_CROWN,i,j,{x,y:h+16.4,z,sx:w*0.3,sy:0.8,sz:d*0.3,c:0xb0c8e0});
+        if(Math.random()<0.55)neonAt(i,j,x,z,w,d,h,nc,true);
+      }else if(A==='双塔'){
+        const w=rand(9,13),d=rand(9,13),h=rand(26,52),off=w*0.75;
+        solid(i,j,slot,x-off,h/2,z,w,h,d,c);
+        solid(i,j,BS[(i+j+b+2)%BS.length],x+off,h*0.42,z,w,h*0.84,d,c);
+        solid(i,j,S_SETBACK,x,2.6,z,w*2.6,5.2,d*1.5,c,false);   // 连体裙房
+        if(Math.random()<0.5)add(S_ANT,i,j,{x:x-off,y:h+4,z,sx:0.24,sy:7,sz:0.24});
+        neonAt(i,j,x-off,z,w,d,h,nc,true);
+      }else{
+        const w=rand(24,30),d=rand(20,26),ph=rand(7,12),th=rand(30,60);
+        solid(i,j,slot,x,ph/2,z,w,ph,d,c);
+        solid(i,j,S_SETBACK,x,ph+th/2,z,w*0.46,th,d*0.46,c,false);
+        add(S_CROWN,i,j,{x,y:ph+th+0.6,z,sx:w*0.52,sy:1.2,sz:d*0.52,c:0x9fb8d8});
+        if(Math.random()<0.6)neonAt(i,j,x,z,w,d,ph,nc,false);
       }
     }
-    // 街区角落棕榈
+    // 街区角落绿化：5 种树随机分布，同一棵的所有部件共享一个 palm 碰撞实体
     if((i+j)%2===0){
-      const px=bx-27,pz=bz-27;
-      const palm={x:px,z:pz,alive:true};
-      const td={x:px,y:3.25,z:pz,sx:1,sy:1,sz:1,palm};
-      const ld={x:px,y:6.6,z:pz,sx:0.8,sy:0.8,sz:0.8,ry:(i*3+j)*1.7,palm};
-      add(S_TRUNK,i,j,td);add(S_LEAF,i,j,ld);
-      palms.push(palm);palmBuckets[i*GRID+j].push(palm);
+      const count=Math.random()<0.35?2:1;
+      for(let k=0;k<count;k++){
+        const px=bx-27+(k?rand(6,14):0),pz=bz-27+(k?rand(-12,12):0);
+        const kind=TREE[(i*3+j*7+k*11)%TREE.length];
+        worldStats.tree[kind]=(worldStats.tree[kind]||0)+1;
+        const p={x:px,z:pz,alive:true,kind};
+        const T=(st,d)=>{d.palm=p;add(st,i,j,d);};
+        if(kind==='高棕榈'){
+          T(S_TRUNK,{x:px,y:3.25,z:pz,sx:1,sy:1,sz:1});
+          T(S_LEAF,{x:px,y:6.6,z:pz,sx:rand(0.85,1.15),sy:0.85,sz:0.85,ry:(i*3+j)*1.7,c:0x46b071});
+        }else if(kind==='扇叶矮棕'){
+          T(S_TRUNK2,{x:px,y:1.7,z:pz,sx:0.9,sy:0.85,sz:0.9,c:0xa07a4e});
+          for(let q=0;q<3;q++)T(S_LEAF,{x:px+rand(-.5,.5),y:3.4+q*0.45,z:pz+rand(-.5,.5),
+            sx:0.55,sy:0.6,sz:0.55,ry:q*2.1,c:q===1?0x8fd06a:0x63c98a});
+        }else if(kind==='锥形柏'){
+          T(S_TRUNK2,{x:px,y:1.6,z:pz,sx:0.8,sy:0.8,sz:0.8,c:0x8b6744});
+          T(S_CONE,{x:px,y:5.4,z:pz,sx:2.6,sy:7.2,sz:2.6,c:0x2e8f68});
+          T(S_CONE,{x:px,y:8.4,z:pz,sx:1.8,sy:5.0,sz:1.8,c:0x3aa87c});
+        }else if(kind==='阔叶团树'){
+          const bloom=Math.random()<0.28;
+          T(S_TRUNK2,{x:px,y:2.0,z:pz,sx:1,sy:1.05,sz:1,c:0x9b7048});
+          for(let q=0;q<3;q++)T(S_BUSH,{x:px+rand(-1.6,1.6),y:4.6+rand(-.6,1.4),z:pz+rand(-1.6,1.6),
+            sx:rand(1.7,2.5),sy:rand(1.5,2.2),sz:rand(1.7,2.5),
+            c:bloom?(q===1?0xff9fc8:0xffc0dc):(q===1?0x63c07a:0x4aa867)});
+        }else{
+          T(S_TRUNK,{x:px-0.8,y:2.4,z:pz,sx:0.8,sy:0.74,sz:0.8});
+          T(S_TRUNK,{x:px+0.8,y:2.7,z:pz+0.5,sx:0.8,sy:0.83,sz:0.8});
+          T(S_LEAF,{x:px-0.8,y:5.0,z:pz,sx:0.8,sy:0.8,sz:0.8,ry:0.6,c:0x46b071});
+          T(S_LEAF,{x:px+0.8,y:5.6,z:pz+0.5,sx:0.9,sy:0.9,sz:0.9,ry:2.4,c:0x5cc48a});
+        }
+        palms.push(p);palmBuckets[i*GRID+j].push(p);
+      }
     }
   }
   // 路灯（每条道路每 46 单位一根）
@@ -705,6 +798,9 @@ function add(s,bi,bj,d){ buckets[bi*GRID+bj].push({s,d}); }
     put(farMesh,i,x,h/2,Math.sin(a)*r,rand(14,30),h,rand(14,30));
   }
   farMesh.instanceMatrix.needsUpdate=true;
+  window.NC_WORLD=()=>({arch:worldStats.arch,tree:worldStats.tree,colors:worldStats.colors.size,
+    buildings:buildings.reduce((a,b)=>a+b.length,0),palms:palms.length,
+    kinds:[...new Set(palms.map(p=>p.kind))]});
 })();
 let lastStreamX=1e9,lastStreamZ=1e9;
 function updateStreams(force){
@@ -736,18 +832,34 @@ function updateStreams(force){
 /* 车辆调校：wheelbase 轴距、maxSteer 前轮最大转角(rad)、maxYaw 横摆角速度上限、
    steerResp 方向盘响应、grip 抓地、driftMul 漂移增益、scale 车身尺寸、desc 手感说明 */
 const CARS=[
+ /* 六车性格分明但综合强度接近：直线王高速发钝、转弯王极速低、
+    漂移王刹车弱、休闲车省力但慢。新字段让手感真正进物理，不只是数值摆设。
+    turnIn 入弯增益 / hiStab 高速转向收窄 / driftGrip 漂移位移效率
+    torque 起步扭矩 / coast 滑行阻力 / steerCost 大舵角掉速 / slipGain 甩尾观感 */
  {name:'海湾跑车',color:0x33d6c8,vmax:48,acc:29,brake:52,wheelbase:2.9,maxSteer:0.62,maxYaw:3.1,
-  steerResp:12,grip:1.00,driftMul:1.55,scale:1.00,type:0,desc:'均衡好开 · 万能'},
- {name:'敞篷巡航',color:0xff77b4,vmax:42,acc:26,brake:46,wheelbase:3.4,maxSteer:0.56,maxYaw:2.7,
-  steerResp:9,grip:0.92,driftMul:1.75,scale:1.04,type:1,desc:'转向绵顺 · 悠闲'},
+  steerResp:12,grip:1.00,driftMul:1.55,scale:1.00,type:0,
+  turnIn:1.00,hiStab:1.00,driftGrip:0.80,torque:1.00,coast:1.00,steerCost:1.00,slipGain:1.00,
+  desc:'均衡好开 · 万能基准'},
+ {name:'敞篷巡航',color:0xff77b4,vmax:45,acc:27,brake:52,wheelbase:3.4,maxSteer:0.56,maxYaw:2.7,
+  steerResp:9,grip:0.92,driftMul:1.75,scale:1.04,type:1,
+  turnIn:0.92,hiStab:0.86,driftGrip:0.62,torque:0.92,coast:0.55,steerCost:0.50,slipGain:0.78,
+  desc:'滑行最远 · 打方向不掉速 · 慢但省心'},
  {name:'越野皮卡',color:0xf0c060,vmax:38,acc:28,brake:54,wheelbase:2.6,maxSteer:0.74,maxYaw:3.4,
-  steerResp:10,grip:0.86,driftMul:1.95,scale:1.12,type:2,desc:'低速灵活 · 钻巷子'},
- {name:'街头卡丁',color:0x9dff6a,vmax:34,acc:34,brake:64,wheelbase:2.0,maxSteer:0.88,maxYaw:4.4,
-  steerResp:18,grip:1.10,driftMul:1.30,scale:0.82,type:0,desc:'极小转弯半径 · 90°随便拐'},
- {name:'霓虹肌肉车',color:0xff6a4a,vmax:54,acc:33,brake:48,wheelbase:3.3,maxSteer:0.54,maxYaw:2.5,
-  steerResp:8,grip:0.76,driftMul:2.20,scale:1.08,type:1,desc:'大马力 · 爱甩尾'},
- {name:'海岸超跑',color:0xa98cff,vmax:60,acc:38,brake:70,wheelbase:2.8,maxSteer:0.66,maxYaw:3.5,
-  steerResp:15,grip:1.28,driftMul:1.40,scale:0.96,type:0,desc:'抓地强 · 高速稳'}
+  steerResp:10,grip:0.86,driftMul:1.95,scale:1.12,type:2,
+  turnIn:1.14,hiStab:0.88,driftGrip:0.86,torque:1.18,coast:1.20,steerCost:0.72,slipGain:1.18,
+  desc:'起步有劲 · 低速钻巷最灵活'},
+ {name:'街头卡丁',color:0x9dff6a,vmax:33,acc:34,brake:60,wheelbase:2.0,maxSteer:0.88,maxYaw:4.4,
+  steerResp:18,grip:1.10,driftMul:1.30,scale:0.82,type:0,
+  turnIn:1.12,hiStab:0.80,driftGrip:0.88,torque:1.28,coast:1.55,steerCost:0.60,slipGain:0.70,
+  desc:'极小转弯半径 · 起步猛 · 极速最低'},
+ {name:'霓虹肌肉车',color:0xff6a4a,vmax:52,acc:33,brake:48,wheelbase:3.3,maxSteer:0.54,maxYaw:2.5,
+  steerResp:8,grip:0.76,driftMul:2.20,scale:1.08,type:1,
+  turnIn:0.88,hiStab:1.22,driftGrip:0.92,torque:1.22,coast:1.18,steerCost:1.35,slipGain:1.45,
+  desc:'大马力甩尾 · 漂移最走线 · 刹车偏软'},
+ {name:'海岸超跑',color:0xa98cff,vmax:58,acc:38,brake:64,wheelbase:2.8,maxSteer:0.66,maxYaw:3.5,
+  steerResp:15,grip:1.20,driftMul:1.40,scale:0.96,type:0,
+  turnIn:0.86,hiStab:1.36,driftGrip:0.68,torque:0.90,coast:0.82,steerCost:1.55,slipGain:0.62,
+  desc:'直线与刹车站 · 高速转向发钝'}
 ];
 const car={pos:new THREE.Vector3(RC(GRID),0,0),yaw:0,v:0,steer:0,slip:0,stuck:0,hitCool:0};
 const PALM_FAST_F=0.55;   // 撞树快慢分界：当前车型极速的 55%
@@ -1730,19 +1842,24 @@ function applyQuality(lv,quiet){
   if(POST.on)resizePost();
   // 后处理参数按档位：超级档更亮的霓虹、更柔光晕、锐化、色差、更细颗粒
   const u=matComp.uniforms;
-  const cfg=lv===2?{b:1.16,th:0.70,vig:0.19,grain:0.0032,exp:1.34,ca:0.0024,sharp:0.30,sat:1.10,far:1300,near:260}
-                  :{b:0.88,th:0.79,vig:0.24,grain:0.006,exp:1.30,ca:0.0012,sharp:0.0,sat:1.0,far:1000,near:230};
+  // 后处理分层：高画质只走基础泛光+ACES，超级档再叠青橙分级、宽银幕光条、
+  // 光晕渗色、亮度自适应颗粒与高光软滚降；流畅档整条后处理关闭。
+  const cfg=lv===2?{b:1.18,th:0.68,vig:0.18,grain:0.0030,exp:1.33,ca:0.0026,sharp:0.32,sat:1.11,
+                     far:1300,near:260,grade:0.92,streak:0.62,halation:0.24}
+                  :{b:0.90,th:0.78,vig:0.23,grain:0.006,exp:1.30,ca:0.0012,sharp:0.0,sat:1.02,
+                    far:1000,near:230,grade:0.26,streak:0.10,halation:0.0};
   if(lv===0){cfg.far=700;cfg.near=170;}
   POST.strength=cfg.b;matBright.uniforms.uThreshold.value=cfg.th;
   u.uVig.value=cfg.vig;u.uGrain.value=cfg.grain;u.uExposure.value=cfg.exp;
   u.uCA.value=cfg.ca;u.uSharp.value=cfg.sharp;u.uSat.value=cfg.sat;
+  u.uGrade.value=cfg.grade;u.uStreak.value=cfg.streak;u.uHalation.value=cfg.halation;
   scene.fog.near=cfg.near;scene.fog.far=cfg.far;
   if(contactShadow)contactShadow.visible=lv===2;
   $('bQuality').style.background=lv===2
     ?'linear-gradient(145deg,rgba(255,212,94,.55),rgba(190,90,180,.3))'
     :(lv===1?'linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))':'');
   lastStreamX=1e9;
-  if(!quiet)toast(QUALITY[lv]+(lv===2?' · 3× 分辨率 / 电影级泛光 / 锐化 / 色差'
+  if(!quiet)toast(QUALITY[lv]+(lv===2?' · 3× 分辨率 / 青橙分级 / 宽银幕光条 / 锐化'
     :(lv===1?' · 泛光 / ACES / 4× MSAA':' · 1× 分辨率 / 关后处理 / 关模糊')),2.4);
 }
 hold($('bQuality'),()=>{
@@ -1861,28 +1978,28 @@ function updateCar(dt){
   const th=input.th||(keys['arrowup']||keys['w']?1:0),br=input.br||(keys['arrowdown']||keys['s']?1:0);
   const drift=input.drift||!!keys[' '];
   const av=Math.abs(car.v);
-  if(th){ // 起步有冲劲、接近极速时加速渐缓
-    car.v+=C.acc*(1-0.45*clamp(av/C.vmax,0,1))*dt*(car.v<0?1.7:1);
+  if(th){ // 起步有冲劲、接近极速时加速渐缓；torque 决定低速那一脚的区别
+    car.v+=C.acc*C.torque*(1-0.45*clamp(av/C.vmax,0,1))*dt*(car.v<0?1.7:1);
   }
   if(br)car.v-=(car.v>0?C.brake:C.brake*0.4)*dt;
-  if(!th&&!br)car.v*=Math.exp(-(0.45+av*0.012)*dt);
-  car.v-=car.v*av*0.0022*dt;
+  if(!th&&!br)car.v*=Math.exp(-(0.45*C.coast+av*0.012)*dt);
+  car.v-=car.v*av*0.0022*C.coast*dt;
   car.v=clamp(car.v,-C.vmax*0.4,C.vmax);
   if(Math.abs(car.v)<0.06&&!th&&!br)car.v=0;
   /* 自行车模型：前轮转角随速度收窄（高速稳定），低速额外助力（路口掉头）。
      yawRate = v / 轴距 * tan(前轮角)，再按车型限幅 —— 这一步让 90° 转弯真正可达。 */
-  const speedFac=1/(1+av*0.030);
-  const lowBoost=1+0.45*(1-clamp(av/12,0,1));
-  const steerAngle=car.steer*C.maxSteer*speedFac*lowBoost;
+  const speedFac=1/(1+av*0.030*C.hiStab);
+  const lowBoost=1+0.45*C.turnIn*(1-clamp(av/12,0,1));
+  const steerAngle=car.steer*C.maxSteer*C.turnIn*speedFac*lowBoost;
   const yawCap=C.maxYaw*(drift?C.driftMul:1);
   let yawRate=clamp((car.v/C.wheelbase)*Math.tan(steerAngle),-yawCap,yawCap);
   car.yaw-=yawRate*dt;
   // 大舵角的抓地代价：高速狠打方向会略微掉速，但低速拐弯不惩罚
-  if(Math.abs(steerAngle)>0.28)car.v*=Math.exp(-0.18*Math.abs(steerAngle)*clamp(av/20,0,1)*dt);
+  if(Math.abs(steerAngle)>0.28)car.v*=Math.exp(-0.18*C.steerCost*Math.abs(steerAngle)*clamp(av/20,0,1)*dt);
   const fx=-Math.sin(car.yaw),fz=-Math.cos(car.yaw);
-  const grip=drift?0.80:1;
+  const grip=drift?C.driftGrip:1;
   car.pos.x+=fx*car.v*dt*grip;car.pos.z+=fz*car.v*dt*grip;
-  const slipT=car.steer*(drift?0.34:0.075)*clamp(av/18,0,1)/C.grip;
+  const slipT=clamp(car.steer*(drift?0.34:0.075)*C.slipGain*clamp(av/18,0,1)/C.grip,-0.7,0.7);
   car.slip=lerp(car.slip,slipT,1-Math.exp(-(drift?5:8)*dt));
   const R=1.40*C.scale;   // 车身半宽 1.05×scale + 余量；严格对齐视觉尺寸
   for(const b of boxesNear(car.pos.x,car.pos.z)){
@@ -2279,7 +2396,7 @@ function netOffline(){
   // 离线重试每 6~30 秒一次：每次都弹 toast 会打断单机玩家，状态条已常显，提示做节流
   if(Date.now()-(netRace.lastToast||0)>90000){
     netRace.lastToast=Date.now();
-    toast('公共联机节点不可达 · 自动重试中 · 也可用「直连」邀请链接',3);
+    toast('联机节点不可达 · 自动重试中',2.2);
   }
 }
 /* 离线快速恢复探针：长跑日志里中继抖动 30s 恢复后，backoff 有时还要 6~30s，
@@ -3805,9 +3922,11 @@ const matBlur=new THREE.ShaderMaterial({uniforms:{tDiffuse:{value:null},uDir:{va
 const matComp=new THREE.ShaderMaterial({uniforms:{
   tScene:{value:null},tBloom:{value:null},uBloom:{value:1.05},uTime:{value:0},
   uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30},
-  uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)}},
+  uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)},
+  uGrade:{value:0.0},uStreak:{value:0.0},uHalation:{value:0.0}},
   vertexShader:VERT,fragmentShader:`varying vec2 vUv;
   uniform sampler2D tScene,tBloom; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
+  uniform float uGrade,uStreak,uHalation;
   uniform vec2 uTexel;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
   vec3 lin2srgb(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c)); }
@@ -3818,6 +3937,18 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
           +texture2D(tScene,uv-vec2(0.0,uTexel.y)).rgb;
     return c+(c-b*0.25)*uSharp;
   }
+  /* 变形宽银幕横向光条：沿 bloom 亮度做水平拉伸采样，赛博夜景的招牌/车灯
+     会拖出一条冷蓝色柔光带，比单纯全向泛光更有镜头感。 */
+  vec3 streak(vec2 uv){
+    vec3 s=vec3(0.0);
+    for(int i=1;i<=6;i++){
+      float f=float(i);
+      vec2 o=vec2(uTexel.x*f*9.0,0.0);
+      vec3 a=texture2D(tBloom,uv+o).rgb, b=texture2D(tBloom,uv-o).rgb;
+      s+=(a+b)*(1.0-f/7.0);
+    }
+    return s*vec3(0.42,0.72,1.0)/6.0;
+  }
   void main(){
     vec2 uv=vUv,d=uv-0.5; float ca=uCA*dot(d,d);
     vec3 c;
@@ -3825,13 +3956,38 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
     c.g=texture2D(tScene,uv).g;
     c.b=texture2D(tScene,uv-d*ca).b;
     if(uSharp>0.001)c=sharp(c,uv);
-    c+=texture2D(tBloom,uv).rgb*uBloom;
+    vec3 bl=texture2D(tBloom,uv).rgb;
+    c+=bl*uBloom;
+    if(uStreak>0.001)c+=streak(uv)*uStreak;
+    // 光晕渗色(halation)：高光边缘向暖红轻微扩散，模拟胶片乳剂散射
+    if(uHalation>0.001){
+      vec3 h=(texture2D(tBloom,uv+vec2(uTexel.x*3.0,0.0)).rgb
+             +texture2D(tBloom,uv-vec2(uTexel.x*3.0,0.0)).rgb
+             +texture2D(tBloom,uv+vec2(0.0,uTexel.y*3.0)).rgb
+             +texture2D(tBloom,uv-vec2(0.0,uTexel.y*3.0)).rgb)*0.25;
+      c+=h*vec3(1.0,0.32,0.24)*uHalation;
+    }
+    // 高光软滚降：ACES 前先压掉过曝的死白，霓虹核心保留颜色而不是变一片白
+    float mx=max(c.r,max(c.g,c.b));
+    if(mx>1.0)c*=mix(1.0,(1.0+log(mx))/mx,0.55);
     c=aces(c*uExposure);
     float l=dot(c,vec3(0.2126,0.7152,0.0722));
-    c=mix(vec3(l),c,uSat);                 // 轻微提饱和，霓虹更通透
-    c*=clamp(1.0-uVig*dot(d,d)*1.55,0.0,1.0);
+    c=mix(vec3(l),c,uSat);
+    // 青橙电影分级：暗部压向冷青、亮部推向暖橙，中间调用 S 曲线提层次
+    if(uGrade>0.001){
+      vec3 shadow=vec3(0.82,0.96,1.10), high=vec3(1.09,0.99,0.90);
+      vec3 tint=mix(shadow,high,smoothstep(0.12,0.82,l));
+      c=mix(c,c*tint,uGrade);
+      float s=smoothstep(0.0,1.0,l);
+      c*=1.0+(l-0.42)*0.16*uGrade;                    // 中间调微对比
+      c+=vec3(0.006,0.012,0.020)*uGrade*(1.0-s);     // 暗部冷调抬一点，不死黑
+    }
+    float vg=clamp(1.0-uVig*dot(d,d)*1.55,0.0,1.0);
+    c*=vg;
+    if(uGrade>0.001)c+=vec3(0.0,0.010,0.020)*uGrade*(1.0-vg);  // 暗角处偏冷青
+    // 亮度自适应胶片颗粒：暗部略粗、亮部细，比均匀白噪更像胶片
     float g=fract(sin(dot(uv*vec2(1233.0,771.0)+uTime*0.37,vec2(12.9898,78.233)))*43758.5453);
-    c+=(g-0.5)*uGrain;
+    c+=(g-0.5)*uGrain*(1.35-0.7*l);
     gl_FragColor=vec4(lin2srgb(clamp(c,0.0,1.0)),1.0);
   }`,depthTest:false,depthWrite:false});
 function resizePost(){
@@ -3999,10 +4155,12 @@ window.NC_JACK=()=>jackCar();
 window.NC_HEAT=()=>({heat:+heat.toFixed(1),jacks:jackTimes.length});
 window.NC_COPS=()=>cops.filter(o=>o.active).map(o=>+o.spd.toFixed(1));
 window.NC_SET_CAR=t=>setCar(t);
+window.NC_DRIVE=(th,br,drift)=>{input.th=th?1:0;input.br=br?1:0;input.drift=!!drift;};
 window.NC_SET_V=v=>{car.v=v;};
 window.NC_STEER=s=>setWheelAngle(s*MAXA);
 window.NC_CARS=()=>CARS.map(c=>({name:c.name,desc:c.desc,vmax:c.vmax,acc:c.acc,brake:c.brake,
-  wheelbase:c.wheelbase,maxSteer:c.maxSteer,maxYaw:c.maxYaw,steerResp:c.steerResp,grip:c.grip,driftMul:c.driftMul,scale:c.scale}));
+  wheelbase:c.wheelbase,maxSteer:c.maxSteer,maxYaw:c.maxYaw,steerResp:c.steerResp,grip:c.grip,driftMul:c.driftMul,scale:c.scale,
+  turnIn:c.turnIn,hiStab:c.hiStab,driftGrip:c.driftGrip,torque:c.torque,coast:c.coast,steerCost:c.steerCost,slipGain:c.slipGain}));
 window.NC_BOXCHECK=()=>{
   const ids=[S_B0,S_B1,S_B2,S_B3,S_B4],out=[];
   let n=0;
@@ -4101,6 +4259,8 @@ window.NC_QUALITY_INFO=()=>({level:POST.level,on:POST.on,strength:POST.strength,
   ultra:document.body.classList.contains('ultra'),
   lowq:document.body.classList.contains('lowq'),
   comp:{bloom:+matComp.uniforms.uBloom.value.toFixed(2),sharp:matComp.uniforms.uSharp.value,
+    grade:matComp.uniforms.uGrade.value,streak:matComp.uniforms.uStreak.value,
+    halation:matComp.uniforms.uHalation.value,
     ca:matComp.uniforms.uCA.value,sat:matComp.uniforms.uSat.value,
     vig:matComp.uniforms.uVig.value,grain:matComp.uniforms.uGrain.value,
     exposure:matComp.uniforms.uExposure.value},
