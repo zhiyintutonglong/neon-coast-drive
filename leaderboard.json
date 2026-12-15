@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-15 15:17",
+  "updated": "2026-12-15 15:18",
   "count": 11,
   "entries": [
     {
@@ -91,17 +91,17 @@
       "duplicate": 20,
       "kind": 5
     },
-    "at": "2026-12-15 15:17:32",
+    "at": "2026-12-15 15:18:32",
     "topics": {
       "neoncoast-v3-lb": 3,
       "neoncoast-v3-lobby": 22
     }
   },
   "bridge": {
-    "at": "2026-12-15 15:17:32",
-    "epoch": 1797319052,
+    "at": "2026-12-15 15:18:32",
+    "epoch": 1797319112,
     "live_count": 9,
-    "relay_ok": 6,
+    "relay_ok": 5,
     "relay_total": 8
   },
   "live": [
@@ -174,56 +174,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 316,
+      "ms": 294,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 353,
+      "ms": 100,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 661,
+      "ms": 295,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 153,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 353,
+      "err": "SSLZeroReturnError"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2639,
+      "ms": 2584,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2654,
+      "ms": 2657,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 485,
+      "ms": 452,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 215,
+      "ms": 222,
       "code": 200
     }
   ]
