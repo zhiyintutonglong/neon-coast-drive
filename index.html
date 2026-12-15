@@ -358,6 +358,7 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -2125,6 +2126,22 @@ const p2p={pc:null,dc:[],role:null,lastPub:-9};
    写进 leaderboard.json 的 relay/live 字段；页面只读 github.io 同源即可拿到。 */
 const bridgeState={relay:[],at:'',ok:0,total:0,live:0,scoreMsgs:0,epoch:0};
 const bridgeEpochAgo=()=>bridgeState.epoch?(Date.now()/1000-bridgeState.epoch):null;
+/* 归档健康：直接查 GitHub Actions 最近一次 run 的真实开始时间。
+   bridge.epoch 只在权威档有实质变化时才更新，停摆时会被判重逻辑吃掉，不能作为心跳。 */
+const archState={runAt:0,checked:0,ok:false};
+function checkArchiveHealth(){
+  if(Date.now()-archState.checked<300000)return;
+  archState.checked=Date.now();
+  fetch('https://api.github.com/repos/zhiyintutonglong/neon-coast-drive/actions/workflows/453624983/runs?per_page=1',{cache:'no-store'})
+    .then(r=>r.ok?r.json():null).then(d=>{
+      const r=d&&d.workflow_runs&&d.workflow_runs[0];
+      if(r&&r.run_started_at){archState.runAt=Date.parse(r.run_started_at);archState.ok=true;}
+    }).catch(()=>{});
+}
+function archiveAge(){
+  if(archState.runAt)return (Date.now()-archState.runAt)/1000;
+  return bridgeEpochAgo();
+}
 // 「一人发码、另一人输入即连」：用当前在线中继做 SDP 信令，握手后仍是 P2P 直连
 const SIG_TOPIC='neoncoast/v3/sig';
 // 同源多标签零服务器通道：同一浏览器/同一设备开两个页面即可真联机，不依赖任何中继
@@ -2849,6 +2866,7 @@ function lbSync(force){
     bridgeState.scoreMsgs=(d.archivist||{}).score_msgs||0;
     lbMeta.updated=d.updated||'';lbMeta.synced=d.entries.length;lbMeta.at=Date.now();
     lbMeta.arch=d.archivist||null;
+    checkArchiveHealth();
     if(added)lbPersist();
     if($('rankPanel').classList.contains('show'))renderRank();
   }).catch(()=>{});
@@ -2921,10 +2939,11 @@ function renderRank(){
     (lbMeta.live?' · 近期上报 '+lbMeta.live+' 条':'')+
     (lbMeta.at?' · 最近同步 '+new Date(lbMeta.at).toLocaleTimeString('zh-CN',{hour12:false}):'')+
     ' · 每 8 秒刷新（面板打开时） / 同源桥 10 秒'+
-    (lbMeta.arch?'。自动归档 '+(lbMeta.arch.poll_ok?'正常':'异常')+
-      ' · '+lbMeta.arch.at.slice(11)+' 拉取缓存 '+lbMeta.arch.poll_lines+' 条 / 新增 '+lbMeta.arch.new_runs+' 单':'')+
+    (lbMeta.arch?'。自动归档 '+(archiveAge()!==null&&archiveAge()>900?'延迟':'正常')+
+      (archState.runAt?' · 最近 '+new Date(archState.runAt).toTimeString().slice(0,8):'')+
+      ' · '+(lbMeta.arch.at||'').slice(11)+' 拉取缓存 '+lbMeta.arch.poll_lines+' 条 / 新增 '+lbMeta.arch.new_runs+' 单':'')+
     (bridgeState.at?'。同源桥 '+bridgeState.at.slice(11)+' 镜像 '+bridgeState.live+' 条近况 · 服务端中继 '+bridgeState.ok+'/'+bridgeState.total+' 可达(每 5 分钟归档)':'')+
-    (bridgeEpochAgo()!==null&&bridgeEpochAgo()>900?' · ⚠ 归档同步延迟 '+Math.round(bridgeEpochAgo()/60)+' 分钟，新成绩仍会通过在线玩家互播':'')+
+    (archiveAge()!==null&&archiveAge()>900?' · ⚠ 归档同步延迟 '+Math.round(archiveAge()/60)+' 分钟，新成绩仍会通过在线玩家互播':'')+
     '。当前 '+densityLabel()+'：道路车辆 '+densityCars+' / 行人 '+densityPeds;
   // 昵称：一眼知道自己是谁，且能改名区分不同测试者
   const ni=$('rankName');
