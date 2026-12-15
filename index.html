@@ -408,6 +408,11 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
+
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -3385,9 +3390,11 @@ function lbPollLive(fromTick){
 }
 function lbPublishBest(){
   const mine=lbMine();if(!mine.length)return;
-  lbState.lastPub=Date.now();
-  // 广播本玩家全部成绩（上限 8 条），别人能看到同一个人跑出的多单
-  for(const o of mine.slice(0,60))lbSend({k:'score',...o,at:Date.now(),r:netState.room});
+  lbState.lastPub=Date.now();lbState.pubCount=0;
+  // 只播最近 12 条（覆盖 TOP10 范围内自己的成绩）；同房间人多时再压到 6 条。
+  // 弱网下逐条 POST 太多会把联机心跳挤掉，与「动不动连不上」直接相关。
+  const cap=netState.peers.size>=5?6:12;
+  for(const o of mine.slice(0,cap)){lbSend({k:'score',...o,at:Date.now(),r:netState.room});lbState.pubCount++;}
 }
 function lbReply(to){
   const now=Date.now(),last=lbState.lastReply.get(to)||0;
@@ -3466,8 +3473,11 @@ function renderRank(){
       if(rk>10)msg+='<div class="mineBest">你的最佳 <b>'+best.t.toFixed(1)+'s</b> · 全服第 '+rk+' 名</div>';
     }
     sy.className=lbMeta2.archived?'ok':'';
-    sy.innerHTML=msg+'<div class="rankBtns"><span id="rankRetry" class="btn">立即重试</span>'+
-      (L?'<span id="rankCode" class="btn">复制成绩码</span>':'')+'</div>';
+    const needRetry=(q>0||(L&&!lbMeta2.archived));
+    const sHtml=msg+((needRetry||L)?'<div class="rankBtns">'+
+      (needRetry?'<span id="rankRetry" class="btn">立即重试</span>':'')+
+      (L?'<span id="rankCode" class="btn">复制成绩码</span>':'')+'</div>':'');
+    if(sy.dataset.html!==sHtml){sy.dataset.html=sHtml;sy.innerHTML=sHtml;}
     const rc=$('rankCode');
     if(rc)rc.onclick=()=>{
       const u=NC_SCORECODE(L.t,L.j);
@@ -3502,6 +3512,9 @@ function renderRank(){
     }
   }
   $('rankEmpty').style.display=list.length?'none':'block';
+  const sig=list.map(o=>o.id+'|'+(o.j||o.t.toFixed(1))+'|'+o.n).join(';');
+  if(box.dataset.sig===sig)return;   // 内容没变：保留现有 DOM 与按钮绑定，不做无谓重排
+  box.dataset.sig=sig;
   box.innerHTML='';
   list.forEach((o,i)=>{
     const d=document.createElement('div');
@@ -4764,9 +4777,17 @@ function lbFlushNow(){
     clearInterval(timer);
     const rec={k:'score',id,n,t:+sv.toFixed(1),kind:'计时赛',at:Date.now(),
       j:(q.get('j')||null)};   // 成绩码复用原单号，重复打开不会多入一条
-    lbHandle(rec,true);lbMineAdd(rec);lbPersist();
-    lbArchive(rec);lbFlushNow();
-    toast('成绩码已补投 '+rec.t.toFixed(1)+'s',2.4);
+    const fresh=lbMineAdd(rec);   // 本机已有这一单（同成绩号或同昵称+耗时）就不再发包
+    lbHandle(rec,true);lbPersist();
+    if(fresh){lbArchive(rec);lbFlushNow();}
+    // 清掉成绩码参数但保留中继/房间参数，刷新页面不会重复补投、地址栏也不再挂着成绩码
+    try{
+      const nq=new URLSearchParams(location.search);
+      for(const k of ['s','i','n','j'])nq.delete(k);
+      const tail=nq.toString();
+      history.replaceState(null,'',location.pathname+(tail?'?'+tail:'')+location.hash);
+    }catch(_){}
+    toast((fresh?'成绩码已补投 ':'成绩码已在本机 · ')+rec.t.toFixed(1)+'s',2.4);
   },200);
 })();
 addEventListener('online',lbFlushNow);
@@ -4787,11 +4808,18 @@ window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
 window.NC_SCORECODE=(t,j)=>{
   const tt=+(+t||0).toFixed(1);
   const x=lbMineRecs.find(o=>Math.abs(o.t-tt)<0.05&&(!j||o.j===j))||{j:null};
-  return location.origin+location.pathname+'?s='+tt+'&i='+encodeURIComponent(lbPid)+
-    '&n='+encodeURIComponent(lbPname)+(x.j?'&j='+encodeURIComponent(x.j):'');
+  const q=new URLSearchParams();
+  q.set('s',tt);q.set('i',lbPid);q.set('n',lbPname);
+  if(x.j)q.set('j',x.j);
+  // 保留自建中继/房间配置：否则用 ?ntfy= 或 ?lbhost= 进来的玩家，
+  // 复制成绩码换设备打开会退回公共 ntfy.sh（国内常被墙），补投直接失败。
+  const cur=new URLSearchParams(location.search);
+  for(const k of ['ntfy','lbntfy','lbhost','mqtt','room'])if(cur.get(k))q.set(k,cur.get(k));
+  return location.origin+location.pathname+'?'+q.toString();
 };
 window.NC_PID=()=>lbPid;
-window.NC_INJECT_RAW=d=>lbHandle(d);
+window.NC_PUBBEST=()=>{lbPublishBest();return {count:lbState.pubCount,cap:netState.peers.size>=5?6:12,mine:lbMine().length};};
+window.NC_INJECT_RAW=(d,silent,trusted)=>lbHandle(d,silent,trusted);
 window.NC_LB=()=>({top:lbTop(400),mine:lbMine(),best:lbBest()});
 window.NC_CODE_STATE=()=>({s:new URLSearchParams(location.search).get('s'),started:!!started});
 window.NC_RELAY_INJECT=(id,n,t)=>{
