@@ -413,6 +413,8 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -1396,7 +1398,10 @@ function updateJob(dt){
     if(d2(gate.position,7.5)){
       job.time+=9;job.idx++;beep(880+job.idx*50,0.1);
       if(job.idx>=RACE.length){
-        const t=((Date.now()-(job.startMs||Date.now()))/1000).toFixed(1);let rec='';
+        /* 成绩按墙钟算，但玩家打开榜单/诊断/直连面板、或切到后台时并没在驾驶：
+           这些停留时长不该算进成绩，也不该吃掉 60s 起、每门 +9s 的任务倒计时。 */
+        pauseAccrue(performance.now());
+        const t=((Date.now()-(job.startMs||Date.now())-(job.pauseMs||0))/1000).toFixed(1);let rec='';
         if(!best||parseFloat(t)<best){best=parseFloat(t);try{localStorage.setItem('nc_best2',String(best));}catch(e){}rec=' · 新纪录!';}
         submitScore(parseFloat(t),'计时赛');
         toast('完赛 '+t+'s'+rec,3.2);job={type:'finish',time:3};gate.visible=false;beep(1040,0.3);
@@ -3537,9 +3542,24 @@ function lbRename(){
     const suf=Math.random().toString(36).slice(2,5).toUpperCase();
     v=(v.slice(0,16)+'·'+suf).slice(0,20);
   }
+  const old=lbPname;
   lbPname=v;
   try{localStorage.setItem(LB_PNAME_KEY,v);}catch(_){}
-  toast('昵称已改为 '+v+' · 之后的成绩用新名字',2.4);
+  /* 只改「之后的成绩」会让同一个人以两个名字出现在榜上：本机档、榜单缓存、
+     待发队列里仍是旧名，别人看到的也是旧名。这里把本 id 的记录统一迁移，
+     带原成绩号广播一次；归档按 (id,j) 认同一条，只更新昵称不新增行。 */
+  let moved=0;
+  for(const x of lbMineRecs)if(x.id===lbPid&&lbNorm(x.n)!==v){x.n=v;moved++;}
+  for(const x of lbQueue)if(x.id===lbPid){x.n=v;}
+  for(const [k,o] of lbState.map)if(o.id===lbPid&&o.n!==v){
+    lbState.map.set(k,{...o,n:v});moved++;
+  }
+  lbMineSave();lbQueueSave();lbPersist();
+  if(moved){
+    for(const x of lbMineRecs.filter(o=>o.id===lbPid).slice(0,12))
+      lbSend({k:'score',id:lbPid,n:v,t:+x.t,kind:'计时赛',at:x.at,j:x.j||undefined,r:netState.room});
+  }
+  toast('昵称已改为 '+v+(moved?' · 历史成绩同步更名':'')+' · 之后的成绩用新名字',2.4);
   el.blur();renderRank();
 }
 $('rankNameBtn').addEventListener('click',lbRename);
@@ -4184,12 +4204,18 @@ function netInfoRender(){
       '<span class="nBtn" data-go="'+i+'">切换</span></div>';
   });
   if(bridgeState.at)h+='<div class="nSec">同源归档桥 '+bridgeState.ok+'/'+bridgeState.total+' 节点可达 · '+bridgeState.at.slice(11)+'</div>';
-  const gl='https://github.com/zhiyintutonglong/neon-coast-drive/new/main?filename=.github%2Fworkflows%2Fleaderboard.yml&value='+encodeURIComponent(LB_WORKFLOW_YML);
-  h+='<a class="nBtn" style="display:block;text-align:center;padding:9px;margin:8px 0;color:#ffd45e;text-decoration:none" href="'+gl+'" target="_blank" rel="noopener">启用全服自动归档（GitHub 一键提交）</a>';
-  h+='<div id="netNote">公共中继只负责交换位置与短码握手；WebRTC 连上后玩家浏览器直连，无需自建服务器。节点全不可达时可用「直连」邀请链接或「邀人」复制房间链接；点上方按钮在 GitHub 提交预填好的 workflow 后，成绩由 Actions 每 5 分钟永久归档。</div>';
+  const archOk=!archiveLate()&&!archiveUnknown();
+  h+='<div class="nSec">全服历史归档 '+(archOk?'<span style="color:#a9ffd0">运行中</span>':
+    (archiveUnknown()?'状态未知':'延迟中'))+'</div>';
+  h+='<div class="nRow"><span>同源档案</span><b>'+(lbMeta.synced||0)+' 条 · '+(lbMeta.updated||'—')+'</b></div>';
+  h+='<div class="nRow"><span>最近同步</span><b>'+(lbMeta.at?new Date(lbMeta.at).toLocaleTimeString('zh-CN',{hour12:false}):'—')+'</b></div>';
+  h+='<div id="netNote">公共中继只负责交换位置与短码握手；WebRTC 连上后玩家浏览器直连，无需自建服务器。节点全不可达时可用「直连」邀请链接或「邀人」复制房间链接。成绩由 GitHub Actions 自动写入同源历史档案，页面约 10 秒拉取一次；若归档延迟，成绩仍会经联机大厅互播，也可复制成绩码补投。</div>';
   $('netBody').innerHTML=h;
 }
 function netInfoOpen(){netInfoRender();$('netPanel').classList.add('show');}
+/* 诊断面板只在打开那一刻渲染一次，玩家盯着「连接中…」看，等联机恢复也不会变。
+   打开期间每 1.5s 刷新一次，关掉即停，不产生额外网络请求。 */
+setInterval(()=>{if($('netPanel').classList.contains('show'))netInfoRender();},1500);
 hold($('bNetInfo'),()=>netInfoOpen());
 hold($('bRoomLink'),async()=>{
   const u=roomLink(),ok=await copyText(u);
@@ -4449,10 +4475,25 @@ function renderFrame(){
 }
 
 /* ---------- 主循环 ---------- */
+/* 暂停账本：模态面板（榜单/联机诊断/直连）遮挡画面、后台标签停 rAF 时，
+   玩家并没有在开车。累计成 job.pauseMs，完赛时从墙钟耗时里扣掉，
+   同时用 updateJob(0) 停掉任务倒计时 —— 以前看 4 秒榜就白丢 4 秒。 */
+const PAUSE_ELS=['rankPanel','netPanel','p2pPanel'].map(id=>$(id));
+let pauseOpen=false,pauseSince=0,pauseBg=false,pauseBgSince=0;
+function pauseAdd(ms){
+  if(job&&job.type!=='free'&&ms>0&&ms<3600000)job.pauseMs=(job.pauseMs||0)+ms;
+}
+function pauseAccrue(now){
+  const open=PAUSE_ELS.some(e=>e&&e.classList.contains('show'));
+  if(open&&!pauseOpen){pauseOpen=true;pauseSince=now;}
+  else if(!open&&pauseOpen){pauseOpen=false;pauseAdd(now-pauseSince);}
+  return open;
+}
 function frame(now){
   requestAnimationFrame(frame);
   let dt=clamp((now-lastT)/1000,0,0.05);lastT=now;   // 下限 0：避免首帧/可见性切换时时间倒退
   if(paused)return;
+  const modalOpen=pauseAccrue(now);
   clockT+=dt;
   sky.position.copy(camera.position);
   sea.position.y=-0.04+Math.sin(clockT*0.6)*0.03;
@@ -4486,7 +4527,8 @@ function frame(now){
     if(crashT>0.75&&clockT-crashHint>3){crashHint=clockT;toast('车卡住了 · 点「重置」脱困',2.2);}
     if(crashT<0.15)crashHint=-9;
     updateJackBtn();
-    updatePuffs(dt);updatePickups(dt);updateJob(dt);updateGuide(dt);
+    updatePuffs(dt);updatePickups(dt);updateGuide(dt);
+    updateJob(modalOpen?0:dt);
     updatePeds(dt);updateHitParts(dt);
     netTick(dt);audioTick();drawHUD(dt);
   }else{
@@ -4507,7 +4549,12 @@ function frame(now){
 let ftAcc=0,ftN=0;
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight,false);if(POST.on)resizePost();});
-document.addEventListener('visibilitychange',()=>{paused=document.hidden;lastT=performance.now();if(paused&&egain)egain.gain.value=0;});
+document.addEventListener('visibilitychange',()=>{
+  const now=performance.now();
+  if(document.hidden&&!pauseBg){pauseBg=true;pauseBgSince=now;}
+  else if(!document.hidden&&pauseBg){pauseBg=false;pauseAdd(now-pauseBgSince);}
+  paused=document.hidden;lastT=now;if(paused&&egain)egain.gain.value=0;
+});
 $('game').addEventListener('webglcontextlost',e=>{e.preventDefault();toast('画面重建中…',2);});
 $('game').addEventListener('webglcontextrestored',()=>{lastT=performance.now();lastStreamX=1e9;if(POST.on)resizePost();});
 $('startBtn').addEventListener('click',()=>{

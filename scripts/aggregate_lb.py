@@ -93,6 +93,11 @@ def add(store, d):
         return False
     key = (o['id'], o.get('j') or o['t'])
     if key in store:
+        # 玩家在榜单里改名后，同成绩号以新昵称重播：只就地更新昵称，
+        # 绝不新增一行，也绝不把历史成绩拆成两个名字。
+        cur = store[key]
+        if cur['n'] != o['n']:
+            cur['n'] = o['n']
         return False
     if o.get('j'):
         # 唯一成绩号已存在即重播；不因别人同耗时而误杀
@@ -202,19 +207,21 @@ def main():
     relay_ok = sum(1 for r in relay if r['ok'])
 
     cache.sort(key=lambda o: o.get('at') or 0, reverse=True)
-    seen_j, seen_nt, live = set(), set(), []   # 同源桥同样按唯一成绩号区分同耗时两单
+    # 同源桥按 (id,成绩号) 去重：改名前后是同一条成绩，只保留最新昵称
+    seen_run, seen_nt, live = {}, set(), []
 
     def live_add(o):
         if len(live) >= LIVE_KEEP:
             return
         k = (o['n'], o['t'])
         if o.get('j'):
-            kj = (o['n'], o['t'], o['j'])
-            if kj in seen_j:
+            rk = (o['id'], o['j'])
+            if rk in seen_run:
+                seen_run[rk]['n'] = o['n']   # 就地更名，不新增行
                 return
-            seen_j.add(kj)
+            seen_run[rk] = o
         else:
-            if k in seen_nt or any(x[0] == o['n'] and x[1] == o['t'] for x in seen_j):
+            if k in seen_nt or any(x['n'] == o['n'] and x['t'] == o['t'] for x in seen_run.values()):
                 return
             seen_nt.add(k)
         live.append(o)
