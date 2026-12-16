@@ -419,6 +419,8 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -3115,6 +3117,12 @@ const lbKey=o=>o.id+'|'+(o.j||(+o.t).toFixed(1));
 const lbRunId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const lbSameRun=(a,b)=>(a.j&&b.j)?a.j===b.j:
   (lbNorm(a.n)===lbNorm(b.n)&&Math.abs((+a.t||0)-(+b.t||0))<0.05);
+/* 「确认已入档」专用：本机这单带成绩号 j 时，权威档必须也有同一个 j 才算命中。
+   旧版 lbSameRun 在一方无 j 时会退化到 (昵称,耗时) —— 玩家又跑一单恰好同耗时，
+   会被档里那条旧的 92.7s 误判成「已上传」，队列被清、新单永久丢失。
+   只有本机这单本身就没有 j（补录/旧包）才按 (昵称,耗时) 兜底。 */
+const lbAckHit=(e,x)=>x.j?(e.j===x.j&&e.id===x.id):
+  (e.id===x.id&&lbNorm(e.n||'')===lbNorm(x.n||'')&&Math.abs((+e.t||0)-(+x.t||0))<0.05);
 /* 真·联网历史榜：仓库 leaderboard.json 是权威存档（GitHub Actions 定时聚合），
    同源读取不受公共中继可达性影响；成绩上报到 ntfy 专用主题供 Actions 收进历史。 */
 const LB_ARCHIVE='./leaderboard.json',LB_NTFY_TOPIC='neoncoast-v3-lb';
@@ -3354,8 +3362,7 @@ function lbAcknowledge(doc){
   let acked=0;
   for(const x of lbMineRecs){
     if(x.up)continue;
-    const hit=pool.some(e=>e.id===x.id&&
-      lbSameRun({...e,n:e.n,j:e.j||undefined},{...x,t:+x.t,j:x.j||undefined}));
+    const hit=pool.some(e=>lbAckHit(e,x));
     if(!hit)continue;
     x.up=1;acked++;lbAckMark(x);
     lbQueue=lbQueue.filter(q=>!(q.id===x.id&&
@@ -3531,9 +3538,11 @@ function renderRank(){
     }
     sy.className=lbMeta2.archived?'ok':'';
     const needRetry=(q>0||(L&&!lbMeta2.archived));
-    const sHtml=msg+((needRetry||L)?'<div class="rankBtns">'+
-      (needRetry?'<span id="rankRetry" class="btn">立即重试</span>':'')+
-      (L?'<span id="rankCode" class="btn">复制成绩码</span>':'')+'</div>':'');
+    const stc=lbMeta2.sameTimeChoice;
+    const btns=(needRetry?'<span id="rankRetry" class="btn">立即重试</span>':'')+
+      (L?'<span id="rankCode" class="btn">复制成绩码</span>':'')+
+      (stc?'<span id="rankSameTime" class="btn">同耗时新单补上榜</span>':'');
+    const sHtml=msg+(btns?'<div class="rankBtns">'+btns+'</div>':'');
     if(sy.dataset.html!==sHtml){sy.dataset.html=sHtml;sy.innerHTML=sHtml;}
     const rc=$('rankCode');
     if(rc)rc.onclick=()=>{
@@ -3542,6 +3551,17 @@ function renderRank(){
       if(navigator.clipboard&&navigator.clipboard.writeText)
         navigator.clipboard.writeText(u).then(done).catch(()=>{prompt('复制成绩码',u);});
       else prompt('复制成绩码',u);
+    };
+    const stb=$('rankSameTime');
+    if(stb)stb.onclick=()=>{
+      const c=lbMeta2.sameTimeChoice;if(!c)return;
+      // 新跑的一单恰好同耗时：生成独立成绩号，与榜上旧单互不干扰
+      const rec={k:'score',id:c.id,n:c.n,t:c.t,kind:'计时赛',at:Date.now(),j:lbRunId()};
+      lbMeta2.sameTimeChoice=null;
+      lbHandle(rec,true);lbMineAdd(rec);lbPersist();
+      lbArchive(rec);lbFlushNow();
+      toast('已作为新单 '+c.t.toFixed(1)+'s 补上榜 · 正在同步全服',3);
+      renderRank();
     };
     const rb=$('rankRetry');
     if(rb)rb.onclick=()=>{lbMeta2.lastTry=0;
@@ -4898,8 +4918,7 @@ function lbFlushNow(){
     fetchT(LB_ARCHIVE+'?t='+Date.now(),{cache:'no-store'},3500)
       .then(r=>r.ok?r.json():null).then(doc=>{
         const pool=doc?[...(doc.entries||[]),...(doc.live||[])]:[];
-        const hit=pool.find(e=>e.id===rec.id&&
-          lbSameRun({...e,n:e.n,j:e.j||undefined},{...rec,j:rec.j||undefined}));
+        const hit=pool.find(e=>lbAckHit(e,rec));
         if(hit){
           lbHandle({k:'score',...hit},true,true);
           lbMineAdd(rec);
@@ -4913,7 +4932,13 @@ function lbFlushNow(){
           const rk=lbTop(400).findIndex(o=>o.id===rec.id&&
             (rec.j?o.j===rec.j:Math.abs(o.t-rec.t)<0.05))+1;
           clearURL();
-          toast('成绩码 '+rec.t.toFixed(1)+'s 已在全服榜'+(rk>0?' · 第 '+rk+' 名':'')+' · 无需上传',3);
+          // 旧成绩码不带成绩号，无法区分「就是榜上那单」和「又跑了一单恰好同耗时」。
+          // 明确给玩家一条出路，不再静默吞掉，也不再让人反复打开链接试上传。
+          if(!rec.j){
+            lbMeta2.sameTimeChoice={t:rec.t,n:lbNorm(rec.n),id:rec.id,at:Date.now()};
+            toast('成绩码 '+rec.t.toFixed(1)+'s 已在全服榜'+(rk>0?' · 第 '+rk+' 名':'')+
+              '。若这是新跑的一单，到榜单点「同耗时新单补上榜」',4);
+          }else toast('成绩码 '+rec.t.toFixed(1)+'s 已在全服榜'+(rk>0?' · 第 '+rk+' 名':'')+' · 无需上传',3);
           if($('rankPanel').classList.contains('show'))renderRank();
           return;
         }
@@ -4948,12 +4973,25 @@ window.NC_LBTICK=()=>lbTick();
 window.NC_LB=()=>({top:lbTop(10),size:lbState.map.size,best:lbBest(),
   panel:$('rankPanel').classList.contains('show'),rows:$('rankList').children.length});
 window.NC_SCORE=(t,k)=>submitScore(t,k||'计时赛');
+/* 本机档里没有成绩号的旧单/补录单：复制成绩码时补一个稳定成绩号（同一单复用），
+   换设备打开才会被当成独立一单补投，而不是被榜上同耗时的旧条误吞。
+   绝不写回本机档 —— 否则权威档那条无 j 的旧单永远匹配不上，会变成无限待重发。 */
+function lbCodeRun(t){
+  const key=lbPid+'|'+(+t).toFixed(1);
+  let m={};try{m=JSON.parse(localStorage.getItem('nc_lb_codej')||'{}');}catch(_){}
+  if(m[key])return m[key];
+  const j=lbRunId();m[key]=j;
+  const ks=Object.keys(m);if(ks.length>100)for(const k of ks.slice(0,ks.length-100))delete m[k];
+  try{localStorage.setItem('nc_lb_codej',JSON.stringify(m));}catch(_){}
+  return j;
+}
 window.NC_SCORECODE=(t,j)=>{
   const tt=+(+t||0).toFixed(1);
   const x=lbMineRecs.find(o=>Math.abs(o.t-tt)<0.05&&(!j||o.j===j))||{j:null};
   const q=new URLSearchParams();
   q.set('s',tt);q.set('i',lbPid);q.set('n',lbPname);
-  if(x.j)q.set('j',x.j);
+  const cj=x.j||lbCodeRun(tt);
+  if(cj)q.set('j',cj);
   // 保留自建中继/房间配置：否则用 ?ntfy= 或 ?lbhost= 进来的玩家，
   // 复制成绩码换设备打开会退回公共 ntfy.sh（国内常被墙），补投直接失败。
   const cur=new URLSearchParams(location.search);
