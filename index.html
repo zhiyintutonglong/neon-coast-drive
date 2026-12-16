@@ -417,6 +417,8 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -3093,11 +3095,15 @@ function lbMineUp(rec){
 }
 function lbQueueRebuild(){
   // 即使 nc_lb_queue 被清 / 超限 / 换浏览器数据迁移，本机未上传成绩也会重新入队
-  const pend=lbMineRecs.filter(x=>!x.up).slice(-400)
+  const pend=lbMineRecs.filter(x=>!x.up&&!lbAcked(x)).slice(-400)
     .map(x=>({id:x.id,n:x.n,t:x.t,kind:x.kind,at:x.at,j:x.j||null}));
   const qk=x=>x.id+'|'+(x.j||(+x.t).toFixed(1));
   const has=new Set(lbQueue.map(qk));
   for(const x of pend)if(!has.has(qk(x)))lbQueue.push(x);
+  // 同源档暂时不可达，也要把已确认单从队列里摘掉，不再徒劳发包挤联机心跳
+  const before=lbQueue.length;
+  lbQueue=lbQueue.filter(q=>!lbAcked(q));
+  if(lbQueue.length!==before)lbQueueSave();
   lbQueueSave();return lbQueue.length;
 }
 /* 与服务端归档脚本对齐：身份 + 耗时。同名同耗时一律是重播包，
@@ -3221,7 +3227,19 @@ function lbSend(rec){
    纯静态页没有服务端，玩家跨设备看到同一份榜只能靠一个双方可达的公开写入端点；
    之前单点 POST 到 ntfy.sh 失败就静默丢单，友人跑完 80.9s 他人永远看不到也不知情。 */
 const LB_WORKFLOW_YML="name: Aggregate global leaderboard\n\non:\n  schedule:\n    - cron: '*/5 * * * *'\n  workflow_dispatch:\n  push:\n    paths:\n      - 'scripts/aggregate_lb.py'\n      - '.github/workflows/leaderboard.yml'\n\npermissions:\n  contents: write\n\nconcurrency:\n  group: leaderboard\n  cancel-in-progress: false\n\njobs:\n  aggregate:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: '3.11'\n      # GitHub cron 最小粒度 5 分钟；一个 run 内每分钟归档一次，连续覆盖整个间隔。\n      # 脚本按实质内容决定是否提交，无新成绩时不会推送、不会触发 Pages 重建。\n      - name: Aggregate every minute for 5 minutes\n        run: |\n          git config user.name \"github-actions[bot]\"\n          git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n          for i in 1 2 3 4 5; do\n            echo \"--- pass $i ---\"\n            python3 scripts/aggregate_lb.py\n            git add leaderboard.json\n            if git diff --cached --quiet; then\n              echo \"no leaderboard change\"\n            else\n              git commit -m \"chore: sync global leaderboard history [skip ci]\"\n              # 多个 run 并发时 push 可能被拒：rebase 后重试，避免整轮归档失败\n              for a in 1 2 3; do\n                if git push; then break; fi\n                git fetch origin main\n                git rebase origin/main || { git rebase --abort; break; }\n                sleep 3\n              done\n            fi\n            if [ \"$i\" -lt 5 ]; then sleep 55; fi\n          done\n";
-const LB_QUEUE_KEY='nc_lb_queue';
+const LB_QUEUE_KEY='nc_lb_queue',LB_ACKED_KEY='nc_lb_acked';
+/* 「已进全服榜」的成绩号集合：同源档/成绩码确认过的单跨刷新保持，
+   即使暂时拉不到权威档，也不会被 lbQueueRebuild 反复塞回队列重发 ——
+   这正是成绩码「老是上传不成功」的观感来源。 */
+let lbAckedRuns=new Set();
+try{lbAckedRuns=new Set(JSON.parse(localStorage.getItem(LB_ACKED_KEY)||'[]'));}catch(_){}
+const lbAckKey=x=>x.id+'|'+(x.j||(+x.t).toFixed(1))+'|'+lbNorm(x.n||'');
+function lbAcked(x){return lbAckedRuns.has(lbAckKey(x));}
+function lbAckMark(x){
+  lbAckedRuns.add(lbAckKey(x));
+  if(lbAckedRuns.size>500)lbAckedRuns=new Set([...lbAckedRuns].slice(-400));
+  try{localStorage.setItem(LB_ACKED_KEY,JSON.stringify([...lbAckedRuns]));}catch(_){}
+}
 let lbQueue=[];
 try{lbQueue=JSON.parse(localStorage.getItem(LB_QUEUE_KEY)||'[]');}catch(_){}
 function lbQueueSave(){try{localStorage.setItem(LB_QUEUE_KEY,JSON.stringify(lbQueue.slice(-400)));}catch(_){}}
@@ -3322,7 +3340,7 @@ function lbRetryQueue(){
   const picks=[];
   for(let i=0;i<N;i++)picks.push(lbQueue[(cur+i)%lbQueue.length]);
   lbMeta2.qCursor=(cur+N)%lbQueue.length;
-  for(const rec of picks)lbTake(rec,false,lbMeta2.host);
+  for(const rec of picks)if(!lbAcked(rec))lbTake(rec,false,lbMeta2.host);
 }
 /* 全服同步心跳：10s 驱动，缓存 20s、面板打开 8s、同源存档 30s。
    旧版 setInterval(60s) 与 lbSync 内 60s 节流边界竞争，定时器抖动几毫秒就被
@@ -3339,7 +3357,7 @@ function lbAcknowledge(doc){
     const hit=pool.some(e=>e.id===x.id&&
       lbSameRun({...e,n:e.n,j:e.j||undefined},{...x,t:+x.t,j:x.j||undefined}));
     if(!hit)continue;
-    x.up=1;acked++;
+    x.up=1;acked++;lbAckMark(x);
     lbQueue=lbQueue.filter(q=>!(q.id===x.id&&
       lbSameRun({...q,n:q.n||x.n,j:q.j||undefined},{...x,j:x.j||undefined})));
     if(lbMeta2.lastScore&&lbSameRun({...lbMeta2.lastScore,j:lbMeta2.lastScore.j||undefined},
@@ -3488,12 +3506,13 @@ function renderRank(){
   if(ni&&document.activeElement!==ni)ni.value=lbPname;
   const sy=$('rankSync');
   if(sy){
-    const q=lbQueue.length,L=lbMeta2.lastScore,hs=lbHosts().length;
+    const q=lbQueue.filter(x=>!lbAcked(x)).length,L=lbMeta2.lastScore,hs=lbHosts().length;
     const late=archiveLate();
     let msg='';
     if(L){
       const rk=all.findIndex(o=>o.id===lbPid&&(L.j?o.j===L.j:Math.abs(o.t-L.t)<0.05))+1;
-      const st=lbMeta2.archived?'<b>已进全服榜</b>'+(rk>0?' · 第 '+rk+' 名':''):
+      const st=lbMeta2.archived?'<b>已进全服榜</b>'+(rk>0?' · 第 '+rk+' 名':'')+
+        (lbMeta2.via==='成绩码已在全服榜'?' · 成绩码无需上传':''):
         (lbMeta2.uploaded?'<b>已上传</b> · 经'+outletName(lbMeta2.via)+
           (late?' · 归档延迟中，成绩仍会经联机大厅互播':(archiveUnknown()?' · 归档状态未知':' · 等待归档')):
           '<b>还没传出去</b> · '+hs+' 条出口正在自动重发');
@@ -4864,17 +4883,54 @@ function lbFlushNow(){
     clearInterval(timer);
     const rec={k:'score',id,n,t:+sv.toFixed(1),kind:'计时赛',at:Date.now(),
       j:(q.get('j')||null)};   // 成绩码复用原单号，重复打开不会多入一条
-    const fresh=lbMineAdd(rec);   // 本机已有这一单（同成绩号或同昵称+耗时）就不再发包
-    lbHandle(rec,true);lbPersist();
-    if(fresh){lbArchive(rec);lbFlushNow();}
-    // 清掉成绩码参数但保留中继/房间参数，刷新页面不会重复补投、地址栏也不再挂着成绩码
-    try{
-      const nq=new URLSearchParams(location.search);
-      for(const k of ['s','i','n','j'])nq.delete(k);
-      const tail=nq.toString();
-      history.replaceState(null,'',location.pathname+(tail?'?'+tail:'')+location.hash);
-    }catch(_){}
-    toast((fresh?'成绩码已补投 ':'成绩码已在本机 · ')+rec.t.toFixed(1)+'s',2.4);
+    const clearURL=()=>{
+      try{
+        const nq=new URLSearchParams(location.search);
+        for(const k of ['s','i','n','j'])nq.delete(k);
+        const tail=nq.toString();
+        history.replaceState(null,'',location.pathname+(tail?'?'+tail:'')+location.hash);
+      }catch(_){}
+    };
+    /* 关键：这一单往往早已由归档写进全服榜（例如 92.7s）。旧版无条件
+       lbArchive → 入队 → 多主机上报，国内网络下全部失败，面板就一直显示
+       「还没传出去 · 待重发」，玩家以为上传失败、反复打开链接反复试。
+       先查同源权威档：命中就直接确认，不发包、不入队。 */
+    fetchT(LB_ARCHIVE+'?t='+Date.now(),{cache:'no-store'},3500)
+      .then(r=>r.ok?r.json():null).then(doc=>{
+        const pool=doc?[...(doc.entries||[]),...(doc.live||[])]:[];
+        const hit=pool.find(e=>e.id===rec.id&&
+          lbSameRun({...e,n:e.n,j:e.j||undefined},{...rec,j:rec.j||undefined}));
+        if(hit){
+          lbHandle({k:'score',...hit},true,true);
+          lbMineAdd(rec);
+          const x=lbMineRecs.find(o=>lbSameRun({...o,j:o.j||undefined},{...rec,j:rec.j||undefined}));
+          if(x){x.up=1;lbAckMark(x);}
+          lbQueue=lbQueue.filter(o=>!(o.id===rec.id&&
+            lbSameRun({...o,j:o.j||undefined},{...rec,j:rec.j||undefined})));
+          lbQueueSave();lbMineSave();lbPersist();
+          lbMeta2.lastScore={t:rec.t,n:lbNorm(rec.n),j:rec.j||null,at:rec.at};
+          lbMeta2.uploaded=true;lbMeta2.archived=true;lbMeta2.via='成绩码已在全服榜';
+          const rk=lbTop(400).findIndex(o=>o.id===rec.id&&
+            (rec.j?o.j===rec.j:Math.abs(o.t-rec.t)<0.05))+1;
+          clearURL();
+          toast('成绩码 '+rec.t.toFixed(1)+'s 已在全服榜'+(rk>0?' · 第 '+rk+' 名':'')+' · 无需上传',3);
+          if($('rankPanel').classList.contains('show'))renderRank();
+          return;
+        }
+        // 确实没进榜才真正补投：本机档/榜单缓存/多主机上报 + 立即重试
+        const fresh=lbMineAdd(rec);
+        lbHandle(rec,true);lbPersist();
+        if(fresh){lbArchive(rec);lbFlushNow();}
+        clearURL();
+        toast((fresh?'成绩码已补投 ':'成绩码已在本机 · ')+rec.t.toFixed(1)+'s',2.4);
+      }).catch(()=>{
+        // 同源档也拉不到：仍保留兜底补投，绝不因为一次查询失败吞掉成绩
+        const fresh=lbMineAdd(rec);
+        lbHandle(rec,true);lbPersist();
+        if(fresh){lbArchive(rec);lbFlushNow();}
+        clearURL();
+        toast('成绩码 '+rec.t.toFixed(1)+'s 已在本机 · 联网后自动补发',2.8);
+      });
   },200);
 })();
 addEventListener('online',lbFlushNow);
