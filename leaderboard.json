@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-17 17:52",
+  "updated": "2026-12-17 17:56",
   "count": 14,
   "entries": [
     {
@@ -112,17 +112,17 @@
     "score_msgs": 0,
     "new_runs": 0,
     "rejected": {},
-    "at": "2026-12-17 17:52:07",
+    "at": "2026-12-17 17:56:54",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 0,
       "ntfy.sh|neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-17 17:52:07",
-    "epoch": 1797501127,
+    "at": "2026-12-17 17:56:54",
+    "epoch": 1797501414,
     "live_count": 14,
-    "relay_ok": 6,
+    "relay_ok": 4,
     "relay_total": 8
   },
   "live": [
@@ -230,56 +230,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 562,
+      "ms": 539,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 327,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 537,
+      "err": "SSLZeroReturnError"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 751,
+      "ms": 623,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 327,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 524,
+      "err": "SSLZeroReturnError"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2588,
+      "ms": 2571,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2647,
+      "ms": 2623,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 469,
+      "ms": 477,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 180,
+      "ms": 100,
       "code": 200
     }
   ]
