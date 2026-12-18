@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-18 22:30",
+  "updated": "2026-12-18 22:31",
   "count": 14,
   "entries": [
     {
@@ -112,17 +112,17 @@
     "score_msgs": 0,
     "new_runs": 0,
     "rejected": {},
-    "at": "2026-12-18 22:30:43",
+    "at": "2026-12-18 22:31:42",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 0,
       "ntfy.sh|neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-18 22:30:43",
-    "epoch": 1797604243,
+    "at": "2026-12-18 22:31:42",
+    "epoch": 1797604302,
     "live_count": 14,
-    "relay_ok": 5,
+    "relay_ok": 6,
     "relay_total": 8
   },
   "live": [
@@ -230,35 +230,35 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 596,
+      "ms": 574,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 277,
+      "ms": 507,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 408,
+      "ms": 580,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": false,
-      "ms": 317,
-      "err": "SSLZeroReturnError"
+      "ok": true,
+      "ms": 275,
+      "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2685,
+      "ms": 2516,
       "err": "TimeoutError"
     },
     {
@@ -272,7 +272,7 @@
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 381,
+      "ms": 476,
       "tls": "TLSv1.2"
     },
     {
