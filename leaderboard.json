@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-20 13:10",
+  "updated": "2026-12-20 13:54",
   "count": 14,
   "entries": [
     {
@@ -107,22 +107,22 @@
     "hosts": [
       "https://ntfy.sh"
     ],
-    "poll_ok": true,
+    "poll_ok": false,
     "poll_lines": 0,
     "score_msgs": 0,
     "new_runs": 0,
     "rejected": {},
-    "at": "2026-12-20 13:10:25",
+    "at": "2026-12-20 13:54:09",
     "topics": {
-      "ntfy.sh|neoncoast-v3-lb": 0,
-      "ntfy.sh|neoncoast-v3-lobby": 0
+      "ntfy.sh|neoncoast-v3-lb": "error:URLError",
+      "ntfy.sh|neoncoast-v3-lobby": "error:URLError"
     }
   },
   "bridge": {
-    "at": "2026-12-20 13:10:25",
-    "epoch": 1797743425,
+    "at": "2026-12-20 13:54:09",
+    "epoch": 1797746049,
     "live_count": 14,
-    "relay_ok": 6,
+    "relay_ok": 5,
     "relay_total": 8
   },
   "live": [
@@ -230,57 +230,57 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 223,
+      "ms": 224,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 283,
+      "ms": 74,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 564,
+      "ms": 99,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 236,
+      "ms": 44,
       "tls": "TLSv1.3"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2554,
+      "ms": 2604,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2616,
+      "ms": 2818,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 355,
+      "ms": 485,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
-      "ok": true,
-      "ms": 118,
-      "code": 200
+      "ok": false,
+      "ms": 7513,
+      "err": "URLError"
     }
   ]
 }
