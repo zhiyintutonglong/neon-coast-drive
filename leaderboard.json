@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-20 22:33",
+  "updated": "2026-12-20 22:34",
   "count": 14,
   "entries": [
     {
@@ -107,20 +107,20 @@
     "hosts": [
       "https://ntfy.sh"
     ],
-    "poll_ok": false,
+    "poll_ok": true,
     "poll_lines": 0,
     "score_msgs": 0,
     "new_runs": 0,
     "rejected": {},
-    "at": "2026-12-20 22:33:36",
+    "at": "2026-12-20 22:34:36",
     "topics": {
-      "ntfy.sh|neoncoast-v3-lb": "error:HTTPError",
-      "ntfy.sh|neoncoast-v3-lobby": "error:HTTPError"
+      "ntfy.sh|neoncoast-v3-lb": 0,
+      "ntfy.sh|neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-20 22:33:36",
-    "epoch": 1797777216,
+    "at": "2026-12-20 22:34:36",
+    "epoch": 1797777276,
     "live_count": 14,
     "relay_ok": 6,
     "relay_total": 8
@@ -230,28 +230,28 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 565,
+      "ms": 197,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 46,
+      "ms": 14,
       "tls": "TLSv1.3"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 227,
+      "ms": 204,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
       "ok": true,
-      "ms": 253,
+      "ms": 285,
       "tls": "TLSv1.3"
     },
     {
@@ -265,21 +265,21 @@
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": false,
-      "ms": 2664,
+      "ms": 2662,
       "err": "TimeoutError"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 488,
+      "ms": 435,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 240,
+      "ms": 236,
       "code": 200
     }
   ]
