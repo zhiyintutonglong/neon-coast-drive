@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-27 06:41",
+  "updated": "2026-12-27 06:42",
   "count": 14,
   "entries": [
     {
@@ -112,17 +112,17 @@
     "score_msgs": 0,
     "new_runs": 0,
     "rejected": {},
-    "at": "2026-12-27 06:41:03",
+    "at": "2026-12-27 06:42:02",
     "topics": {
       "ntfy.sh|neoncoast-v3-lb": 0,
       "ntfy.sh|neoncoast-v3-lobby": 0
     }
   },
   "bridge": {
-    "at": "2026-12-27 06:41:03",
-    "epoch": 1798324863,
+    "at": "2026-12-27 06:42:02",
+    "epoch": 1798324922,
     "live_count": 14,
-    "relay_ok": 7,
+    "relay_ok": 5,
     "relay_total": 8
   },
   "live": [
@@ -230,56 +230,56 @@
       "label": "EMQX 443",
       "url": "wss://broker.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 343,
+      "ms": 285,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 中国 8084",
       "url": "wss://broker-cn.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 192,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 214,
+      "err": "SSLZeroReturnError"
     },
     {
       "label": "EMQX 中国 443",
       "url": "wss://broker-cn.emqx.io:443/mqtt",
       "ok": true,
-      "ms": 687,
+      "ms": 290,
       "tls": "TLSv1.2"
     },
     {
       "label": "EMQX 8084",
       "url": "wss://broker.emqx.io:8084/mqtt",
-      "ok": true,
-      "ms": 193,
-      "tls": "TLSv1.3"
+      "ok": false,
+      "ms": 211,
+      "err": "SSLZeroReturnError"
     },
     {
       "label": "Eclipse 443",
       "url": "wss://mqtt.eclipseprojects.io:443/mqtt",
       "ok": false,
-      "ms": 2599,
+      "ms": 2600,
       "err": "TimeoutError"
     },
     {
       "label": "Mosquitto 8081",
       "url": "wss://test.mosquitto.org:8081/",
       "ok": true,
-      "ms": 2283,
+      "ms": 2407,
       "tls": "TLSv1.3"
     },
     {
       "label": "HiveMQ 8884",
       "url": "wss://broker.hivemq.com:8884/mqtt",
       "ok": true,
-      "ms": 339,
+      "ms": 475,
       "tls": "TLSv1.2"
     },
     {
       "label": "ntfy 443",
       "url": "https://ntfy.sh",
       "ok": true,
-      "ms": 89,
+      "ms": 95,
       "code": 200
     }
   ]
