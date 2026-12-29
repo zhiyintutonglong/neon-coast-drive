@@ -444,6 +444,13 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
+
+
+
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -456,6 +463,7 @@ const rand=(a,b)=>a+Math.random()*(b-a);
 const TAU=Math.PI*2;
 
 /* ---------- 世界常量 ---------- */
+var VFX_READY=false;   // var 提升：启动期 makeCar 早于 VFX const 初始化，避免 TDZ
 const GRID=20, CELL=76, ROAD=16, HALF=GRID*CELL/2, EXT=HALF+ROAD/2, WORLD=2*EXT;
 const RC=i=>(i-GRID/2)*CELL, BC=j=>RC(j)+CELL/2;
 const PT=(i,j)=>new THREE.Vector3(RC(i),0,RC(j));
@@ -956,6 +964,8 @@ function makeCar(color,type,full,s){
   g.scale.setScalar(s||1);
   const body=new THREE.MeshStandardMaterial({color,metalness:0.58,roughness:0.27,
     envMapIntensity:1.45,emissive:new THREE.Color(color).multiplyScalar(0.07)});
+  if(VFX_READY)vfxMudBody(body);
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true;});
   const A=(geo,mat,x,y,z,sx,sy,sz)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);g.add(m);return m;};
   A(BOX,body,0,0.68,0,2.1,0.62,4.4);
   A(BOX,body,0,0.55,-1.95,1.85,0.36,1.0);
@@ -2015,6 +2025,8 @@ function applyQuality(lv,quiet){
     ?'linear-gradient(145deg,rgba(255,212,94,.55),rgba(190,90,180,.3))'
     :(lv===1?'linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))':'');
   lastStreamX=1e9;
+  // 切画质档：清除此前的降级记录，从该档位基准重新开始
+  if(typeof Q!=='undefined'&&VFX.groundFX)Q.reset();
   if(!quiet)toast(QUALITY[lv]+(lv===2?' · 3× 分辨率 / 青橙分级 / 宽银幕光条 / 锐化'
     :(lv===1?' · 泛光 / ACES / 4× MSAA':' · 1× 分辨率 / 关后处理 / 关模糊')),2.4);
 }
@@ -4303,6 +4315,9 @@ function netInfoRender(){
   row('渲染分辨率',(PERF.pixel||1).toFixed(2)+'× · 自适应 '+
     Math.round((PERF.drs||1)*100)+'%'+(PERF.drs<1?' (降载中)':''));
   row('DOM 写入',PERF.writes+' 次');
+  const V=NC_VFX();
+  row('图形特性','12 项 · 档位 '+V.level+' · 已降级 '+V.step+' 步'+(V.order.length?' ('+V.order.join('→')+')':''));
+  row('附加 pass / RT',V.passes+' pass · '+(V.rtBytes/1048576).toFixed(2)+' MB · 粒子 '+V.particles+' · 反射 '+V.reflectPasses+' 次');
   row('成绩上报','成功 '+m.ok+' · 失败 '+m.fail+' · 待重发 '+m.queue);
   row('上报主机',m.host||m.hosts[0]);
   h+='<div class="nSec">切换房间</div><div class="nRow" style="gap:5px">';
@@ -4449,6 +4464,121 @@ function drawHUD(dt){
    内联的 Three 只有 core，没有 EffectComposer，所以手写一条轻量链路：
    场景→RT(linear) → 亮度提取(1/2) → 可分离高斯×2 → 合成到屏幕并做色调映射。 */
 const POST={on:true,level:1,strength:0.88};
+/* ================= V4.9 图形特性层 =================
+   12 项特性统一由 Q 矩阵驱动，Q 只消费已有 POST.level 与 DRS 档位，
+   不另立帧率探测。掉帧严格按「先砍全屏 pass → 再砍分辨率 → 最后砍材质细节」降级。 */
+
+/* 1 程序化噪音：解析 GLSL 函数库（无纹理哈希 / value noise / fbm / worley / IGN）。
+   供地面 FX 层、体积光、合成 pass 共用；生成程序化贴图时用同 seed 的 JS 版本，
+   保证贴图形状与 shader 噪声一致、周期与贴图格数对齐不出接缝。 */
+const NOISE_GLSL=`
+float nh12(vec2 p){vec3 p3=fract(vec3(p.xyx)*0.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
+vec2 nh22(vec2 p){vec3 p3=fract(vec3(p.xyx)*vec3(0.1031,0.1030,0.0973));p3+=dot(p3,p3.yzx+33.33);return fract((p3.xx+p3.yz)*p3.zy);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+ return mix(mix(nh12(i),nh12(i+vec2(1,0)),f.x),mix(nh12(i+vec2(0,1)),nh12(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float a=0.5,s=0.0;for(int i=0;i<5;i++){s+=a*vnoise(p);p*=2.03;a*=0.5;}return s;}
+float worley(vec2 p){vec2 i=floor(p),f=fract(p);float d=1.0;
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(float(x),float(y));
+  vec2 o=nh22(i+g);d=min(d,length(g+o-f));}return d;}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(0.06711056,0.00583715))));}
+`;
+/* JS 侧同构噪声：整数周期 value noise，保证 256²/512² 贴图可无缝 RepeatWrapping */
+function vrng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+ t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
+function makeField(N,seed){
+  const r=vrng(seed),g=new Float32Array(N*N);
+  // 固定 seed 的整数周期格点，四边可平铺
+  for(let k=0;k<N*N;k++)g[k]=r();
+  const sm=t=>t*t*(3-2*t);
+  const sample=(x,y,per)=>{
+    const px=x/N*per,py=y/N*per,ix=Math.floor(px),iy=Math.floor(py);
+    const fx=sm(px-ix),fy=sm(py-iy);
+    const at=(a,b)=>g[((b%per+per)%per)*N+((a%per+per)%per)];
+    return (at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+(at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy;
+  };
+  const H=new Float32Array(N*N);let amp=0.5,per=4;
+  for(let o=0;o<4;o++){
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++)H[y*N+x]+=amp*sample(x,y,per);
+    amp*=0.5;per*=2;
+  }
+  return H;
+}
+function dataTex(N,data){
+  const t=new THREE.DataTexture(data,N,N,THREE.RGBAFormat,THREE.UnsignedByteType);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps=true;t.needsUpdate=true;return t;
+}
+/* 2 法线贴图：高度场 → Sobel 求导 → RGB8；与 3 粗糙度/8 泥浆遮罩同 seed 同批次生成。
+   R8 不存在于 WebGL1，统一用 RGBA8：G 通道给 Three 的 roughnessMap，B 通道给泥污，R 给湿区。 */
+function genSurfaceMaps(N){
+  const H=makeField(N,0x51C0A57),W=makeField(N,0x9E3779B9);
+  const nor=new Uint8Array(N*N*4),pack=new Uint8Array(N*N*4),mud=new Uint8Array(N*N*4);
+  const at=(A,x,y,c)=>A[(((y%N)+N)%N)*N*4+(((x%N)+N)%N)*4+c];
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=(y*N+x)*4;
+    const dx=at(H,x+1,y,0)-at(H,x-1,y,0),dy=at(H,x,y+1,0)-at(H,x,y-1,0);
+    let nx=-dx*2.2,ny=-dy*2.2,nz=1;const l=Math.hypot(nx,ny,nz);nx/=l;ny/=l;nz/=l;
+    nor[i]=(nx*0.5+0.5)*255;nor[i+1]=(ny*0.5+0.5)*255;nor[i+2]=(nz*0.5+0.5)*255;nor[i+3]=255;
+    const h=H[y*N+x],w=W[y*N+x];
+    // 干→潮→湿→积水 梯度，同时也是平面反射的遮罩来源
+    const wet=Math.max(0,Math.min(1,(w-0.42)*3.2));
+    const rough=0.80-0.68*wet+0.10*(h-0.5);
+    const m=Math.max(0,Math.min(1,(h-0.56)*4.2))*Math.max(0,Math.min(1,(0.52-w)*3.0));
+    pack[i]=wet*255;pack[i+1]=Math.max(0,Math.min(1,rough))*255;pack[i+2]=m*255;pack[i+3]=255;
+    const mc=1-0.58*m;
+    mud[i]=255*mc;mud[i+1]=238*mc;mud[i+2]=212*mc;mud[i+3]=255;
+  }
+  return {normal:dataTex(N,nor),pack:dataTex(N,pack),mud:dataTex(N,mud),size:N};
+}
+/* Q 矩阵：POST.level 三档 × DRS 档位联合查表；每一项都能被降级顺序单独关掉。 */
+const Q={
+  level:1,drsTier:0,step:0,
+  noise:true,normal:false,rough:false,ao:true,env:true,shadow:true,
+  reflect:false,mud:true,particle:true,god:false,mb:false,grade:true,
+  godTaps:0,mbTaps:0,shadowSize:1024,particles:192,ssao:false,
+  passes:0,rtBytes:0,
+  degradeOrder:['mb','god','reflect','ssao','msaa','particle','shadow','drs','normal'],
+  sync(){
+    const lv=POST.level,t=DRS.scale<0.75?2:(DRS.scale<0.92?1:0);
+    this.level=lv;this.drsTier=t;
+    this.noise=true;this.env=true;this.grade=true;this.ao=true;this.mud=true;
+    this.normal=lv>0&&t<2;this.rough=lv>0&&t<2;
+    this.shadow=lv>0||t<2;
+    this.shadowSize=lv===2?(t<2?2048:1024):(lv===1?1024:512);
+    this.reflect=lv===2&&t===0;
+    this.god=lv>=1&&t<2;this.godTaps=this.god?(lv===2?24:12):0;
+    this.mb=lv>=1&&t===0;this.mbTaps=this.mb?(lv===2?12:8):0;
+    this.particle=lv>=0;this.particles=lv===2?512:(lv===1?256:128);
+    this.ssao=lv===2&&t===0;
+    this.passes=(this.god?1:0)+(this.mb?1:0)+(this.reflect?1:0);
+    this.rtBytes=(this.god?Math.ceil(innerWidth*renderer.getPixelRatio()*0.25)*
+      Math.ceil(innerHeight*renderer.getPixelRatio()*0.25)*4:0)+
+      (this.reflect?Math.ceil(innerWidth*renderer.getPixelRatio()*0.35)*
+       Math.ceil(innerHeight*renderer.getPixelRatio()*0.35)*4:0);
+    // 同步后重放已发生的降级，避免 DRS/切档把砍掉的 pass 又打开
+    for(let i=0;i<this.step;i++){const k=this.degradeOrder[i];if(k==='drs')continue;this._apply(k);}
+    vfxApplyQ();
+  },
+  _apply(k){
+    if(k==='mb')this.mb=false;
+    else if(k==='god'){this.god=false;this.godTaps=0;}
+    else if(k==='reflect')this.reflect=false;
+    else if(k==='ssao')this.ssao=false;
+    else if(k==='msaa'){if(rtScene)rtScene.samples=2;}
+    else if(k==='particle')this.particles=Math.max(96,this.particles>>1);
+    else if(k==='shadow')this.shadowSize=Math.max(512,this.shadowSize>>1);
+    else if(k==='drs'){DRS.scale=Math.max(DRS.min,DRS.scale-0.12);drsApply();}
+    else if(k==='normal'){this.normal=false;this.rough=false;}
+    vfxApplyQ();
+  },
+  /* 掉帧时按报告顺序逐项关闭；返回本次砍掉的名字供诊断显示 */
+  degrade(){
+    const k=this.degradeOrder[this.step];
+    if(!k)return null;this.step++;this._apply(k);return k;
+  },
+  reset(){this.step=0;if(rtScene)rtScene.samples=4;this.sync();}
+};
+
 $('bQuality').style.background='linear-gradient(145deg,rgba(126,240,255,.34),rgba(20,80,120,.2))';
 const quadCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
 const quadScene=new THREE.Scene();
@@ -4474,11 +4604,14 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
   tScene:{value:null},tBloom:{value:null},uBloom:{value:1.05},uTime:{value:0},
   uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30},
   uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)},
-  uGrade:{value:0.0},uStreak:{value:0.0},uHalation:{value:0.0}},
-  vertexShader:VERT,fragmentShader:`varying vec2 vUv;
-  uniform sampler2D tScene,tBloom; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
-  uniform float uGrade,uStreak,uHalation;
-  uniform vec2 uTexel;
+  uGrade:{value:0.0},uStreak:{value:0.0},uHalation:{value:0.0},
+  tGod:{value:null},uGod:{value:0.0},uMB:{value:0.0},uMBTaps:{value:0.0},
+  uMBDir:{value:new THREE.Vector2(0,0)},uLift:{value:new THREE.Vector3(0,0,0)},
+  uGain:{value:new THREE.Vector3(1,1,1)},uContrast:{value:1.0},uFilm:{value:0.0}},
+  vertexShader:VERT,fragmentShader:NOISE_GLSL+`varying vec2 vUv;
+  uniform sampler2D tScene,tBloom,tGod; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
+  uniform float uGrade,uStreak,uHalation,uGod,uMB,uMBTaps,uContrast,uFilm;
+  uniform vec2 uTexel,uMBDir; uniform vec3 uLift,uGain;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
   vec3 lin2srgb(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c)); }
   vec3 sharp(vec3 c,vec2 uv){   // 4-tap 反锐化掩模：旗舰分辨率下把霓虹边缘和车线提干净
@@ -4506,6 +4639,18 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
     c.r=texture2D(tScene,uv+d*ca).r;
     c.g=texture2D(tScene,uv).g;
     c.b=texture2D(tScene,uv-d*ca).b;
+    /* 11 运动模糊：相机速度驱动的径向/方向采样，不做速度缓冲；HUD 是 DOM，天然不受影响。
+       静止或面板节流态 uMB=0，整段跳过。 */
+    if(uMB>0.001){
+      vec2 dir=d*0.026+uMBDir*0.012;
+      vec3 acc=c;float n=1.0;
+      for(int i=1;i<=12;i++){
+        if(float(i)>uMBTaps)break;
+        float t=float(i)/uMBTaps;
+        acc+=texture2D(tScene,uv-dir*t*uMB).rgb;n+=1.0;
+      }
+      c=mix(c,acc/n,clamp(uMB,0.0,0.85));
+    }
     if(uSharp>0.001)c=sharp(c,uv);
     vec3 bl=texture2D(tBloom,uv).rgb;
     c+=bl*uBloom;
@@ -4518,6 +4663,11 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
              +texture2D(tBloom,uv-vec2(0.0,uTexel.y*3.0)).rgb)*0.25;
       c+=h*vec3(1.0,0.32,0.24)*uHalation;
     }
+    /* 10 体积光：径向散射结果在 Bloom 之后、ACES 之前 additive 注入，
+       只参与一次 Bloom，不被暗角二次压暗、也不在光束里撒噪点。 */
+    float god=0.0;
+    if(uGod>0.001){vec3 gr=texture2D(tGod,uv).rgb;god=clamp(dot(gr,vec3(0.333)),0.0,1.0);
+      c+=gr*uGod;}
     // 高光软滚降：ACES 前先压掉过曝的死白，霓虹核心保留颜色而不是变一片白
     float mx=max(c.r,max(c.g,c.b));
     if(mx>1.0)c*=mix(1.0,(1.0+log(mx))/mx,0.55);
@@ -4533,14 +4683,118 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
       c*=1.0+(l-0.42)*0.16*uGrade;                    // 中间调微对比
       c+=vec3(0.006,0.012,0.020)*uGrade*(1.0-s);     // 暗部冷调抬一点，不死黑
     }
+    /* 12 电影调色：三向色轮(lift/gain) + 对比 + 胶片 S 曲线，与 ACES/分级/暗角
+       同处一个 uber pass，不新增任何全屏读写。 */
+    c=c*uGain+uLift*(1.0-l);
+    c=(c-0.5)*uContrast+0.5;
+    if(uFilm>0.001)c=mix(c,c*c*(3.0-2.0*c),uFilm);
     float vg=clamp(1.0-uVig*dot(d,d)*1.55,0.0,1.0);
     c*=vg;
     if(uGrade>0.001)c+=vec3(0.0,0.010,0.020)*uGrade*(1.0-vg);  // 暗角处偏冷青
     // 亮度自适应胶片颗粒：暗部略粗、亮部细，比均匀白噪更像胶片
     float g=fract(sin(dot(uv*vec2(1233.0,771.0)+uTime*0.37,vec2(12.9898,78.233)))*43758.5453);
-    c+=(g-0.5)*uGrain*(1.35-0.7*l);
+    c+=(g-0.5)*uGrain*(1.35-0.7*l)*(1.0-0.7*god);
     gl_FragColor=vec4(lin2srgb(clamp(c,0.0,1.0)),1.0);
   }`,depthTest:false,depthWrite:false});
+
+/* 10 体积光：屏幕空间径向散射（god rays），0.25× RT，IGN 抖动消除条带。
+   不做光线步进：沿屏幕太阳方向累积已提取的亮源图，权重归一化 + Reinhard 软压缩。 */
+const matGod=new THREE.ShaderMaterial({uniforms:{tSrc:{value:null},
+  uSun:{value:new THREE.Vector2(0.5,0.35)},uTaps:{value:12},uDecay:{value:0.94}},
+  vertexShader:VERT,fragmentShader:NOISE_GLSL+`varying vec2 vUv; uniform sampler2D tSrc;
+  uniform vec2 uSun; uniform float uTaps,uDecay;
+  void main(){
+    vec2 delta=(uSun-vUv)/max(uTaps,1.0)*0.92;
+    vec2 uv=vUv+delta*ign(vUv*vec2(1237.0,911.0));
+    vec3 s=vec3(0.0);float w=1.0;
+    for(int i=0;i<32;i++){
+      if(float(i)>=uTaps)break;
+      uv+=delta;
+      s+=texture2D(tSrc,clamp(uv,0.0,1.0)).rgb*w;
+      w*=uDecay;
+    }
+    s/=max(uTaps*0.34,1.0);
+    gl_FragColor=vec4(s/(1.0+s),1.0);
+  }`,depthTest:false,depthWrite:false});
+let rtGod=null;
+/* 7 平面反射：镜像相机 + 斜截头体之外的极简实现（单层、0.35×、仅超级档）。
+   反射场景直接 renderer.render，不走 Bloom，最终只在地面 FX 层被采一次。 */
+function vfxReflect(){
+  if(!Q.reflect||!VFX.reflectRT||!VFX.groundFX)return;
+  const c=VFX.reflectCam,p=camera.position,d=new THREE.Vector3();
+  camera.getWorldDirection(d);
+  c.position.set(p.x,-p.y,p.z);
+  c.up.set(0,-1,0);
+  c.lookAt(p.x+d.x,-p.y-d.y,p.z+d.z);
+  c.fov=camera.fov;c.aspect=camera.aspect;c.near=camera.near;c.far=camera.far;
+  c.updateProjectionMatrix();c.updateMatrixWorld();
+  VFX.refMat.copy(VFX.refBias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+  VFX.groundFX.visible=false;
+  const prev=renderer.getRenderTarget();
+  renderer.setRenderTarget(VFX.reflectRT);renderer.clear();renderer.render(scene,c);
+  renderer.setRenderTarget(prev);
+  VFX.groundFX.visible=true;
+  const u=VFX.groundFX.material.uniforms;
+  u.tReflect.value=VFX.reflectRT.texture;u.uRefMat.value.copy(VFX.refMat);
+  VFX.reflectPasses++;
+}
+/* 每帧视觉态更新：粒子时钟、太阳屏幕位置、运动模糊强度、泥污积分、阴影纹素对齐。
+   全部只写 uniform / 材质属性，不碰 DOM、不进物理、不做逐粒子 JS 更新。 */
+const _sunV=new THREE.Vector3(),_camDir=new THREE.Vector3();
+function vfxFrame(dt){
+  if(!VFX.groundFX)return;
+  const P=VFX.particles;
+  if(P)P.mat.uniforms.uTime.value=clockT;
+  VFX.groundFX.material.uniforms.uTime.value=clockT;
+  // 太阳屏幕坐标：世界方向投到当前相机
+  _sunV.copy(SKY.sunDir.value).multiplyScalar(900).add(camera.position).project(camera);
+  const sx=_sunV.x*0.5+0.5,sy=_sunV.y*0.5+0.5;
+  matGod.uniforms.uSun.value.set(clamp(sx,-0.4,1.4),clamp(sy,-0.4,1.4));
+  const u=matComp.uniforms;
+  // 运动模糊：车速与转向角速度驱动，节流态/静止强制关（HUD 是 DOM，不受影响）
+  camera.getWorldDirection(_camDir);
+  const turn=Math.abs(_camDir.x*(car.v||0))*0.0015;
+  const mb=(!modalActive()&&Q.mb)?clamp(Math.abs(car.v)/52,0,0.9):0;
+  u.uMB.value=mb;u.uMBTaps.value=Q.mbTaps;
+  u.uMBDir.value.set(turn*Math.sign(car.v||1),0);
+  // 电影调色：三向色轮 / 对比 / 胶片曲线按档位微调，仍是同一个 uber pass
+  const lv=POST.level;
+  u.uLift.value.set(0.004,0.010,0.020);
+  u.uGain.value.set(1.02,1.00,0.99);
+  u.uContrast.value=lv===0?1.0:1.045;
+  u.uFilm.value=lv===2?0.22:(lv===1?0.10:0);
+  // 泥污：车速×湿区系数积分，仅驱动泥斑偏移与法线强弱；不改抓地/碰撞/车重
+  const wet=0.35+0.35*Math.abs(Math.sin(car.pos.x*0.021)*Math.cos(car.pos.z*0.017));
+  VFX.mud=clamp(VFX.mud+Math.abs(car.v)*dt*0.00042*wet,0,1);
+  if(VFX.carMats&&clockT-VFX.mudAt>1.2){
+    VFX.mudAt=clockT;
+    VFX.mudMap.offset.y=(VFX.mud*0.35)%1;
+    for(const b of VFX.carMats)if(b.normalScale)
+      b.normalScale.set((Q.normal?0.12:0)*(1+VFX.mud*1.6),(Q.normal?0.12:0)*(1+VFX.mud*1.6));
+  }
+  // 粒子发射：尾气/火花/水花，低频率，环形缓冲只写出生状态
+  if(Q.particle&&clockT-VFX.lastSpawn>0.075){
+    VFX.lastSpawn=clockT;
+    const sp=Math.abs(car.v);
+    if(sp>4){
+      const hx=-Math.sin(car.yaw),hz=-Math.cos(car.yaw);
+      vfxParticleSpawn(0,car.pos.x-hx*2.2,0.35,car.pos.z-hz*2.2,0.55+Math.random()*0.4);
+      if(input.drift&&sp>18)vfxParticleSpawn(1,car.pos.x+hx*1.4,0.22,car.pos.z+hz*1.4,0.4);
+      if(wet>0.55&&sp>30)vfxParticleSpawn(2,car.pos.x-hx*2,0.18,car.pos.z-hz*2,0.5);
+    }
+  }
+  // 柔和阴影：跟随车辆并量化到 shadow texel，避免边缘随镜头移动沸腾
+  if(Q.shadow&&sunLight.castShadow){
+    const tex=180/Q.shadowSize,qx=Math.round(car.pos.x/tex)*tex,qz=Math.round(car.pos.z/tex)*tex;
+    const sd=SKY.sunDir.value;
+    sunLight.position.set(qx+sd.x*150,Math.max(35,sd.y*150+85),qz+sd.z*150);
+    sunLight.target.position.set(qx,0,qz);sunLight.target.updateMatrixWorld();
+  }
+}
+function modalActive(){return $('rankPanel').classList.contains('show')||
+  $('netPanel').classList.contains('show')||$('p2pPanel').classList.contains('show')||
+  (typeof menuOpen!=='undefined'&&menuOpen);}
+
 function resizePost(){
   const w=Math.max(2,Math.floor(innerWidth*renderer.getPixelRatio())),
         h=Math.max(2,Math.floor(innerHeight*renderer.getPixelRatio()));
@@ -4551,13 +4805,172 @@ function resizePost(){
   rtBright=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurA=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurB=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
+  // 体积光 0.25×、平面反射 0.35×：两张附属 RT，总量约 2MB（1280×720 等效）
+  const gw=Math.max(2,Math.floor(w*0.25)),gh=Math.max(2,Math.floor(h*0.25));
+  if(rtGod)rtGod.dispose();rtGod=new THREE.WebGLRenderTarget(gw,gh,rtOpt);
+  if(VFX.reflectRT)VFX.reflectRT.setSize(Math.max(2,Math.floor(w*0.35)),Math.max(2,Math.floor(h*0.35)));
   matComp.uniforms.uTexel.value.set(1/w,1/h);
 }
+
+/* ---------- 12 项特性：场景侧接线 ---------- */
+const VFX={maps:null,groundFX:null,reflectRT:null,reflectCam:null,refMat:new THREE.Matrix4(),
+  particles:null,pCursor:0,spawned:0,mud:0,mudAt:0,lastSpawn:0,reflectPasses:0,shadowDC:0};
+function vfxWire(){
+  VFX.maps=genSurfaceMaps(256);   // 256²：高画质/超级档共用，显存约 768KB
+  const M=VFX.maps;
+  /* 2/3 法线与粗糙度：只升级 PBR 响应面（地面 + 建筑立面），
+     流畅档仍用 Lambert，保证低端片元开销不涨。 */
+  const groundMesh=scene.children.find(o=>o.isMesh&&o.material===MAT.ground);
+  VFX.groundStd=new THREE.MeshStandardMaterial({map:MAT.ground.map,emissive:0x141826,
+    roughness:1.0,metalness:0.02,normalMap:M.normal,normalScale:new THREE.Vector2(0.18,0.18),
+    roughnessMap:M.pack,envMapIntensity:0.35});
+  VFX.groundStd.normalMap.repeat.set(48,48);
+  VFX.groundStd.roughnessMap.repeat.set(24,24);
+  if(groundMesh){VFX.groundMesh=groundMesh;groundMesh.receiveShadow=true;}
+  /* 4 AO + 7 平面反射 + 8 地面泥浆：一层贴地 FX quad，完全不碰 Three 内置 shader chunk。
+     1 个 draw call，程序化噪声决定湿区/泥斑/墙脚遮蔽，湿区才采镜像反射纹理。 */
+  const fxMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,fog:false,
+    uniforms:{tReflect:{value:null},uRefMat:{value:new THREE.Matrix4()},uTime:{value:0},
+      uWet:{value:0.55},uAO:{value:0.62},uMud:{value:0.30},uRefOn:{value:0},
+      uSun:{value:new THREE.Vector2(0.5,0.4)}},
+    vertexShader:'varying vec3 vW; void main(){vec4 w=modelMatrix*vec4(position,1.0);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+    fragmentShader:NOISE_GLSL+`varying vec3 vW; uniform sampler2D tReflect; uniform mat4 uRefMat;
+     uniform float uTime,uWet,uAO,uMud,uRefOn; uniform vec2 uSun;
+     void main(){
+       vec2 p=vW.xz;
+       float f=fbm(p*0.028),wv=worley(p*0.055);
+       float wet=smoothstep(0.48,0.76,f*0.72+(1.0-wv)*0.28)*uWet;
+       float mud=smoothstep(0.58,0.82,fbm(p*0.075+vec2(11.0,7.0)))*uMud;
+       /* AO：20×20 街区，路宽 16、单元 76，建筑基座脚下的规则暗带（顶点色 AO 的解析等价） */
+       float dx=abs(mod(p.x+38.0,76.0)-38.0),dz=abs(mod(p.y+38.0,76.0)-38.0);
+       float wall=1.0-smoothstep(9.0,25.0,min(dx,dz));
+       float ao=wall*(0.34+0.30*f)*uAO;
+       vec3 col=vec3(0.0);float a=ao+mud*0.26+wet*0.42;
+       if(uRefOn>0.5){
+         vec4 rp=uRefMat*vec4(vW,1.0);vec2 ruv=rp.xy/max(rp.w,0.0001)*0.5+0.5;
+         if(ruv.x>0.0&&ruv.x<1.0&&ruv.y>0.0&&ruv.y<1.0){
+           vec3 refl=texture2D(tReflect,ruv).rgb;
+           col+=refl*wet*0.72;
+         }
+       }
+       col+=vec3(0.04,0.07,0.11)*wet;               // 湿路面偏冷的底色
+       col=mix(col,vec3(0.16,0.12,0.08),mud*0.75);  // 泥斑暖棕
+       gl_FragColor=vec4(col/(1.0+a*0.6),clamp(a*(1.0-uRefOn*wet*0.35),0.0,0.82));
+     }`});
+  const fxMesh=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,WORLD),fxMat);
+  fxMesh.rotation.x=-Math.PI/2;fxMesh.position.y=0.012;fxMesh.renderOrder=2;
+  fxMesh.frustumCulled=false;scene.add(fxMesh);VFX.groundFX=fxMesh;
+  /* 6 柔和阴影：单盏方向光 + PCF，只有玩家车投射，跟随车辆并做纹素对齐 */
+  sunLight.castShadow=true;
+  sunLight.shadow.mapSize.set(1024,1024);
+  sunLight.shadow.camera.left=-90;sunLight.shadow.camera.right=90;
+  sunLight.shadow.camera.top=90;sunLight.shadow.camera.bottom=-90;
+  sunLight.shadow.camera.near=1;sunLight.shadow.camera.far=420;
+  sunLight.shadow.bias=-0.0005;sunLight.shadow.normalBias=0.035;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+  /* 8 泥浆遮罩（车漆侧）：map 为程序化泥斑、roughnessMap 读 G 通道、normalMap 细节法线。
+     全部是原生材质槽，不需要 onBeforeCompile；泥污量由车速积分驱动，绝不改抓地/碰撞。 */
+  VFX.carMats=new Set();
+  VFX.mudMap=M.mud.clone();VFX.mudMap.repeat.set(2,2);VFX.mudMap.needsUpdate=true;
+  VFX.roughCar=M.pack.clone();VFX.roughCar.repeat.set(3,3);VFX.roughCar.needsUpdate=true;
+  VFX.normalCar=M.normal.clone();VFX.normalCar.repeat.set(6,6);VFX.normalCar.needsUpdate=true;
+  /* 9 粒子系统：GPU 定长环形缓冲，出生状态只写一次，之后由顶点着色器按 uTime 推导 */
+  const cap=512,geo=new THREE.InstancedBufferGeometry();
+  const base=new THREE.PlaneGeometry(1,1);
+  geo.index=base.index;geo.attributes.position=base.attributes.position;
+  geo.attributes.uv=base.attributes.uv;
+  const birth=new Float32Array(cap),seed=new Float32Array(cap*4),kind=new Float32Array(cap);
+  for(let i=0;i<cap;i++)birth[i]=-1e6;
+  geo.setAttribute('aBirth',new THREE.InstancedBufferAttribute(birth,1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aSeed',new THREE.InstancedBufferAttribute(seed,4).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aKind',new THREE.InstancedBufferAttribute(kind,1).setUsage(THREE.DynamicDrawUsage));
+  geo.instanceCount=cap;
+  const pMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+    blending:THREE.AdditiveBlending,fog:false,
+    uniforms:{uTime:{value:0},uCap:{value:cap},uActive:{value:256}},
+    vertexShader:`attribute float aBirth; attribute vec4 aSeed; attribute float aKind;
+      uniform float uTime,uCap,uActive; varying vec2 vUv; varying vec3 vCol; varying float vFade;
+      void main(){
+        vUv=uv;float age=uTime-aBirth;float life=aSeed.w;
+        float alive=step(0.0,age)*step(age,life);
+        float k=clamp(age/max(life,0.001),0.0,1.0);
+        vec3 p=vec3(aSeed.x,aSeed.y,aSeed.z);
+        float kind=aKind;
+        p+=vec3(sin(aSeed.x*13.0+k*3.0),1.4*k,cos(aSeed.z*11.0+k*2.6))*k;
+        vec4 mv=viewMatrix*vec4(p,1.0);
+        float sz=(0.16+0.62*k)*alive;
+        mv.xy+=position.xy*sz;
+        gl_Position=projectionMatrix*mv;
+        vCol=kind<1.0?vec3(0.45,0.62,0.78):(kind<2.0?vec3(1.0,0.65,0.22):vec3(0.55,0.45,0.32));
+        vFade=(1.0-k)*alive*0.72;
+      }`,
+    fragmentShader:`varying vec2 vUv; varying vec3 vCol; varying float vFade;
+      void main(){float d=length(vUv-0.5);float a=(1.0-smoothstep(0.10,0.5,d))*vFade;
+       if(a<0.004)discard;gl_FragColor=vec4(vCol,a*0.62);}`});
+  const pm=new THREE.Mesh(geo,pMat);pm.frustumCulled=false;pm.renderOrder=3;scene.add(pm);
+  VFX.particles={mesh:pm,geo,mat:pMat,birth,seed,kind,cap};
+  /* 7 平面反射：极简 Mirror 相机 + 0.35× RT，仅超级档启用 */
+  VFX.reflectCam=new THREE.PerspectiveCamera();
+  VFX.reflectRT=new THREE.WebGLRenderTarget(2,2,rtOpt);
+  const bias=new THREE.Matrix4().set(0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1);
+  VFX.refBias=bias;
+  /* vfxWire 在场景构建之后执行，把此前 makeCar 已建好的车漆材质也接入泥斑/法线/粗糙度 */
+  scene.traverse(o=>{if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial&&
+      o.material.metalness===0.58&&o.material.roughness===0.27)vfxMudBody(o.material);});
+  VFX_READY=true;
+  vfxApplyQ();
+}
+/* 车漆材质接入程序化泥斑/粗糙度/法线（换车后新建的材质也会走到这里） */
+function vfxMudBody(body){
+  if(!VFX.carMats||VFX.carMats.has(body))return;
+  VFX.carMats.add(body);
+  body.map=VFX.mudMap;body.roughnessMap=VFX.roughCar;body.normalMap=VFX.normalCar;
+  body.normalScale=new THREE.Vector2(0.12,0.12);body.roughness=1.0;
+  body.needsUpdate=true;
+}
+function vfxParticleSpawn(kind,x,y,z,life){
+  const P=VFX.particles;if(!P||!Q.particle)return;
+  const i=VFX.pCursor++%Q.particles;
+  const t=clockT;P.birth[i]=t;
+  const o=i*4;P.seed[o]=x+(Math.random()-0.5)*1.2;P.seed[o+1]=y;
+  P.seed[o+2]=z+(Math.random()-0.5)*1.2;P.seed[o+3]=life;
+  P.kind[i]=kind;
+  P.geo.attributes.aBirth.needsUpdate=true;P.geo.attributes.aSeed.needsUpdate=true;
+  P.geo.attributes.aKind.needsUpdate=true;
+  VFX.spawned++;
+}
+/* Q 变化后同步所有消费端（唯一的接线点） */
+function vfxApplyQ(){
+  if(!VFX.groundFX)return;
+  const u=VFX.groundFX.material.uniforms;
+  // 4 AO：墙脚解析暗带 + 接触暗化；超级档 Q.ssao 时加强遮蔽并露出软接触阴影
+  u.uWet.value=Q.rough?0.72:0.38;
+  u.uAO.value=Q.ao?(Q.ssao?0.84:0.62):0.0;
+  if(contactShadow)contactShadow.visible=!!Q.ssao;
+  u.uMud.value=Q.mud?(POST.level===2?0.42:0.28):0.0;
+  u.uRefOn.value=Q.reflect?1:0;
+  if(VFX.groundMesh){
+    VFX.groundMesh.material=(Q.normal||Q.rough)?VFX.groundStd:MAT.ground;
+  }
+  if(VFX.particles){
+    VFX.particles.mat.uniforms.uActive.value=Q.particles;
+    VFX.particles.geo.instanceCount=Q.particles;
+  }
+  if(sunLight){
+    sunLight.castShadow=Q.shadow;
+    if(sunLight.shadow.mapSize.x!==Q.shadowSize){sunLight.shadow.mapSize.set(Q.shadowSize,Q.shadowSize);
+      if(sunLight.shadow.map){sunLight.shadow.map.dispose();sunLight.shadow.map=null;}}
+    renderer.shadowMap.type=(POST.level===2&&Q.shadowSize>=2048)?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;
+  }
+  if(VFX.carMats)for(const b of VFX.carMats)b.normalScale.set(Q.normal?0.12:0.0,Q.normal?0.12:0.0);
+}
+
 function blit(mat,target){
   quad.material=mat;renderer.setRenderTarget(target||null);renderer.render(quadScene,quadCam);
 }
 let sceneCalls=0,sceneTris=0;
 function renderFrame(){
+  if(Q.reflect)vfxReflect();   // 反射先渲染，主场景渲染时地面 FX 层才有倒影可采
   if(!POST.on){renderer.setRenderTarget(null);renderer.render(scene,camera);
     sceneCalls=renderer.info.render.calls;sceneTris=renderer.info.render.triangles;return;}
   if(!rtScene)resizePost();
@@ -4581,8 +4994,16 @@ function renderFrame(){
     matBlur.uniforms.tDiffuse.value=rtBlurA.texture;
     matBlur.uniforms.uDir.value.set(0,3.2/rtBright.height);blit(matBlur,rtBlurB);
   }
+  // 10 体积光：复用亮度提取图做径向散射，输出到 0.25× RT
+  if(Q.god&&rtGod){
+    matGod.uniforms.tSrc.value=rtBright.texture;
+    matGod.uniforms.uTaps.value=Q.godTaps;
+    blit(matGod,rtGod);
+  }
   matComp.uniforms.tScene.value=rtScene.texture;
   matComp.uniforms.tBloom.value=rtBlurB.texture;
+  matComp.uniforms.tGod.value=Q.god&&rtGod?rtGod.texture:rtBlurB.texture;
+  matComp.uniforms.uGod.value=Q.god?0.62:0.0;
   matComp.uniforms.uBloom.value=POST.strength;
   matComp.uniforms.uTime.value=clockT;
   blit(matComp,null);
@@ -4616,6 +5037,7 @@ function drsApply(){
   renderer.setPixelRatio(v);
   if(POST.on)resizePost();
   PERF.drs=DRS.scale;PERF.pixel=+v.toFixed(2);DRS.at=Date.now();
+  if(typeof Q!=='undefined'&&VFX.groundFX)Q.sync();
 }
 function perfTick(raw,modal){
   if(raw<=0||raw>2000)return;             // 切后台/断点产生的巨大间隔不算
@@ -4626,13 +5048,20 @@ function perfTick(raw,modal){
     PERF.fpsAt=now;PERF.frames=0;
   }
   // 面板打开时渲染已被节流，帧间隔不再代表真实负载，冻结自适应判定避免误升/误降
-  if(!started||POST.level===0||document.hidden||modal){DRS.win=0;DRS.n=0;return;}
+  if(Q.locked||!started||POST.level===0||document.hidden||modal){DRS.win=0;DRS.n=0;return;}
   DRS.win+=raw;DRS.n++;
   if(DRS.win<1600)return;
   const avg=DRS.win/DRS.n;DRS.win=0;DRS.n=0;
   if(now-DRS.at<2500)return;
-  if(avg>34&&DRS.scale>DRS.min){DRS.scale=Math.max(DRS.min,+(DRS.scale-0.12).toFixed(2));drsApply();}
-  else if(avg<21&&DRS.scale<1){DRS.scale=Math.min(1,+(DRS.scale+0.08).toFixed(2));drsApply();}
+  if(avg>34){
+    // 严格按 V4.9 降级顺序：先砍全屏 pass，再砍分辨率，最后砍材质细节
+    if(Q.step<Q.degradeOrder.length)Q.degrade();
+    else if(DRS.scale>DRS.min){DRS.scale=Math.max(DRS.min,+(DRS.scale-0.12).toFixed(2));drsApply();}
+  }
+  else if(avg<21){
+    if(Q.step>0&&now-(Q.lastReset||0)>6000){Q.lastReset=now;Q.reset();}
+    else if(DRS.scale<1){DRS.scale=Math.min(1,+(DRS.scale+0.08).toFixed(2));drsApply();}
+  }
 }
 function frame(now){
   requestAnimationFrame(frame);
@@ -4687,6 +5116,7 @@ function frame(now){
     camera.position.set(Math.cos(a)*420,110,Math.sin(a)*420);camera.lookAt(0,12,0);
     updateStreams(true);
   }
+  vfxFrame(dt);
   renderFrame();
   // 旗舰档保护：连续 1.5s 帧时间偏高就自动退回高画质，不让"超级"变成卡顿
   if(POST.level===2&&started&&clockT>qCooldown){
@@ -4759,6 +5189,8 @@ $('startBtn').addEventListener('click',()=>{
   camera.position.set(car.pos.x+9,6,car.pos.z+10);
   updateStreams(true);
   netStatus();netConnect();handleInvite();
+  // V4.9：程序化贴图/地面 FX/粒子/阴影/镜像相机一次性接线，再按档位同步 Q 矩阵
+  if(!VFX.groundFX)vfxWire();
   const tier=detectTier();
   applyQuality(tier,true);
   if(tier===2)toast('已识别旗舰设备 · 超级画质已开启',2.8);
@@ -4965,6 +5397,28 @@ window.NC_GHOSTMOVE=(i,x,z)=>{const g=netState.ghosts[i];if(!g)return null;
 window.NC_NETACT=(to,a)=>sendAct(to,a);
 window.NC_ACTORS=()=>netActors().map(a=>({ghost:!!a.ghost,id:a.id||null,x:+a.rx.toFixed(1),z:+a.rz.toFixed(1),m:a.m||'drive'}));
 window.NC_QUALITY=lv=>applyQuality(lv,true);
+window.NC_VFX=()=>({
+  level:Q.level,drsTier:Q.drsTier,step:Q.step,order:Q.degradeOrder.slice(0,Q.step),
+  noise:Q.noise,normal:Q.normal,rough:Q.rough,ao:Q.ao,env:Q.env,shadow:Q.shadow,
+  reflect:Q.reflect,mud:Q.mud,particle:Q.particle,god:Q.god,mb:Q.mb,grade:Q.grade,
+  godTaps:Q.godTaps,mbTaps:Q.mbTaps,shadowSize:Q.shadowSize,particles:Q.particles,ssao:Q.ssao,
+  passes:Q.passes,rtBytes:Q.rtBytes,maps:VFX.maps?VFX.maps.size:0,
+  groundPBR:!!(VFX.groundMesh&&VFX.groundMesh.material===VFX.groundStd),
+  groundFX:!!VFX.groundFX,reflectPasses:VFX.reflectPasses,spawned:VFX.spawned,
+  mudLevel:+VFX.mud.toFixed(3),carMats:VFX.carMats?VFX.carMats.size:0,
+  shadowOn:!!(sunLight.castShadow),shadowType:renderer.shadowMap.type,
+  godRT:rtGod?[rtGod.width,rtGod.height]:null,
+  reflectRT:VFX.reflectRT?[VFX.reflectRT.width,VFX.reflectRT.height]:null,
+  calls:sceneCalls,tris:sceneTris,meshes:(()=>{let n=0;scene.traverse(o=>{if(o.isMesh)n++;});return n;})()
+});
+window.NC_COMP=()=>({uMB:matComp.uniforms.uMB.value,uMBTaps:matComp.uniforms.uMBTaps.value,
+  uGod:matComp.uniforms.uGod.value,uContrast:matComp.uniforms.uContrast.value,
+  uFilm:matComp.uniforms.uFilm.value,tGod:!!matComp.uniforms.tGod.value,
+  uRefOn:VFX.groundFX?VFX.groundFX.material.uniforms.uRefOn.value:0});
+window.NC_VFX_LOCK=v=>{Q.locked=!!v;return Q.locked;};
+window.NC_VFX_DEGRADE=()=>({step:Q.step,cut:Q.degrade()});
+window.NC_VFX_RESET=()=>{Q.reset();return NC_VFX();};
+window.NC_VFX_SETSPEED=v=>{car.v=v;return car.v;};
 window.NC_PERF=()=>({fps:+PERF.fps.toFixed(1),rawMs:PERF.raw,drs:PERF.drs,pixel:PERF.pixel,
   writes:PERF.writes,scale:DRS.scale,min:DRS.min,base:+drsBase().toFixed(2)});
 window.NC_DRS_SET=v=>{DRS.scale=clamp(+v,DRS.min,1);drsApply();return NC_PERF();};
