@@ -451,6 +451,11 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
+
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -531,18 +536,44 @@ sky=new THREE.Mesh(new THREE.SphereGeometry(1400,32,20),new THREE.ShaderMaterial
 scene.add(sky);
 /* 从天空 shader 烘一张 PMREM 环境图，让车漆有真实的天空/落日高光反射。
    只烘一次，避免昼夜循环里反复生成；反射恒定反而更接近真实清漆。 */
-try{
-  const pm=new THREE.PMREMGenerator(renderer);
-  const es=new THREE.Scene();
+/* 5 环境光照：烘两套程序化天空 PMREM（日/夜），昼夜切换只换引用、不逐帧重建卷积。
+   夜间车漆/玻璃反射冷调天光，白天反射暖霞，比一张固定黄昏快照的光影层次真实得多。 */
+const ENV={day:null,night:null,dusk:null};
+function bakeEnv(over){
+  const U={};
+  for(const k in SKY){const v=SKY[k].value;U[k]={value:(v&&v.clone)?v.clone():v};}
+  Object.assign(U,over(U));
+  const pm=new THREE.PMREMGenerator(renderer),es=new THREE.Scene();
   const em=new THREE.Mesh(new THREE.SphereGeometry(10,24,16),new THREE.ShaderMaterial({
-    side:THREE.BackSide,depthWrite:false,fog:false,uniforms:SKY,
+    side:THREE.BackSide,depthWrite:false,fog:false,uniforms:U,
     vertexShader:'varying vec3 vP; void main(){vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader:SKY_FRAG}));
   es.add(em);
   const rt=pm.fromScene(es,0,0.1,100);
-  scene.environment=rt.texture;
   em.geometry.dispose();em.material.dispose();pm.dispose();
+  return rt.texture;
+}
+try{
+  ENV.day=bakeEnv(U=>{
+    U.cTop.value.copy(C_DAY_TOP);U.cHor.value.copy(C_DAY_HOR);U.cBot.value.copy(C_DAY_HOR);
+    U.cSun.value.copy(C_SUN_DAY);U.night.value=0;U.sunAmt.value=1;U.dusk.value=0;
+    U.sunDir.value.set(-0.4,0.62,0.42).normalize();return U;});
+  ENV.night=bakeEnv(U=>{
+    U.cTop.value.copy(C_NIGHT_TOP);U.cHor.value.copy(C_NIGHT_HOR);U.cBot.value.copy(C_NIGHT_HOR);
+    U.cSun.value.copy(C_SUN_NIGHT);U.night.value=1;U.sunAmt.value=0.05;U.dusk.value=0;
+    U.sunDir.value.set(-0.4,0.62,0.42).normalize();return U;});
+  ENV.dusk=bakeEnv(U=>{
+    U.cTop.value.copy(C_DUSK_TOP);U.cHor.value.copy(C_DUSK_HOR);U.cBot.value.copy(C_BOT_WARM);
+    U.cSun.value.copy(C_SUN_DAY);U.night.value=0.3;U.sunAmt.value=0.9;U.dusk.value=1;
+    U.sunDir.value.set(-0.86,0.12,0.42).normalize();return U;});
+  scene.environment=ENV.day;
 }catch(e){}
+/* 环境贴图切换带滞回，避免黄昏来回跳；只换引用，零卷积成本 */
+let envKey='day';
+function applyEnv(day,dusk){
+  const k=dusk>0.55?'dusk':(day>0.42?'day':(day<0.26?'night':envKey));
+  if(k!==envKey&&ENV[k]){envKey=k;scene.environment=ENV[k];}
+}
 const hemi=new THREE.HemisphereLight(0xffd8ae,0x35436a,1.05); scene.add(hemi);
 const sunLight=new THREE.DirectionalLight(0xffcf9a,1.15); scene.add(sunLight);
 
@@ -1635,6 +1666,7 @@ function updateDayNight(dt){
   const day=clamp(Math.sin((t-6)/12*Math.PI),0,1);
   const dusk=clamp(1-Math.abs(t-18)/2.6,0,1)+clamp(1-Math.abs(t-6)/2.6,0,1);
   const night=1-day;
+  applyEnv(day,dusk);
   const a=(t-6)/24*TAU;
   const sd=SKY.sunDir.value.set(Math.cos(a),Math.sin(a)*0.9,0.42).normalize();
   SKY.cTop.value.copy(C_NIGHT_TOP).lerp(C_DAY_TOP,day).lerp(C_DUSK_TOP,dusk*0.45);
@@ -2012,8 +2044,8 @@ function applyQuality(lv,quiet){
   // 光晕渗色、亮度自适应颗粒与高光软滚降；流畅档整条后处理关闭。
   const cfg=lv===2?{b:1.18,th:0.68,vig:0.18,grain:0.0030,exp:1.33,ca:0.0026,sharp:0.32,sat:1.11,
                      far:1300,near:260,grade:0.92,streak:0.62,halation:0.24}
-                  :{b:0.90,th:0.78,vig:0.23,grain:0.006,exp:1.30,ca:0.0012,sharp:0.0,sat:1.02,
-                    far:1000,near:230,grade:0.26,streak:0.10,halation:0.0};
+                  :{b:0.94,th:0.76,vig:0.23,grain:0.006,exp:1.30,ca:0.0012,sharp:0.0,sat:1.02,
+                    far:1000,near:230,grade:0.40,streak:0.20,halation:0.07};
   if(lv===0){cfg.far=700;cfg.near=170;}
   POST.strength=cfg.b;matBright.uniforms.uThreshold.value=cfg.th;
   u.uVig.value=cfg.vig;u.uGrain.value=cfg.grain;u.uExposure.value=cfg.exp;
@@ -4605,12 +4637,12 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
   uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30},
   uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)},
   uGrade:{value:0.0},uStreak:{value:0.0},uHalation:{value:0.0},
-  tGod:{value:null},uGod:{value:0.0},uMB:{value:0.0},uMBTaps:{value:0.0},
+  tGod:{value:null},uGod:{value:0.0},uSunVis:{value:0.0},uMB:{value:0.0},uMBTaps:{value:0.0},
   uMBDir:{value:new THREE.Vector2(0,0)},uLift:{value:new THREE.Vector3(0,0,0)},
   uGain:{value:new THREE.Vector3(1,1,1)},uContrast:{value:1.0},uFilm:{value:0.0}},
   vertexShader:VERT,fragmentShader:NOISE_GLSL+`varying vec2 vUv;
   uniform sampler2D tScene,tBloom,tGod; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
-  uniform float uGrade,uStreak,uHalation,uGod,uMB,uMBTaps,uContrast,uFilm;
+  uniform float uGrade,uStreak,uHalation,uGod,uSunVis,uMB,uMBTaps,uContrast,uFilm;
   uniform vec2 uTexel,uMBDir; uniform vec3 uLift,uGain;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
   vec3 lin2srgb(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c)); }
@@ -4667,7 +4699,7 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
        只参与一次 Bloom，不被暗角二次压暗、也不在光束里撒噪点。 */
     float god=0.0;
     if(uGod>0.001){vec3 gr=texture2D(tGod,uv).rgb;god=clamp(dot(gr,vec3(0.333)),0.0,1.0);
-      c+=gr*uGod;}
+      c+=gr*uGod*uSunVis;}
     // 高光软滚降：ACES 前先压掉过曝的死白，霓虹核心保留颜色而不是变一片白
     float mx=max(c.r,max(c.g,c.b));
     if(mx>1.0)c*=mix(1.0,(1.0+log(mx))/mx,0.55);
@@ -4693,7 +4725,7 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
     if(uGrade>0.001)c+=vec3(0.0,0.010,0.020)*uGrade*(1.0-vg);  // 暗角处偏冷青
     // 亮度自适应胶片颗粒：暗部略粗、亮部细，比均匀白噪更像胶片
     float g=fract(sin(dot(uv*vec2(1233.0,771.0)+uTime*0.37,vec2(12.9898,78.233)))*43758.5453);
-    c+=(g-0.5)*uGrain*(1.35-0.7*l)*(1.0-0.7*god);
+    c+=(g-0.5)*uGrain*(1.35-0.7*l)*(1.0-0.7*god*uSunVis);
     gl_FragColor=vec4(lin2srgb(clamp(c,0.0,1.0)),1.0);
   }`,depthTest:false,depthWrite:false});
 
@@ -4731,7 +4763,12 @@ function vfxReflect(){
   VFX.refMat.copy(VFX.refBias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
   VFX.groundFX.visible=false;
   const prev=renderer.getRenderTarget();
+  /* 关键：镜像相机在 y<0，不加地平面裁剪就会看到地面背面、海面与天空球内侧，
+     那些「地下几何」被投到湿地面上就是屏幕下方莫名其妙的楼的倒影。 */
+  if(!VFX.clipPlane)VFX.clipPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0.012);
+  renderer.clippingPlanes=[VFX.clipPlane];
   renderer.setRenderTarget(VFX.reflectRT);renderer.clear();renderer.render(scene,c);
+  renderer.clippingPlanes=[];
   renderer.setRenderTarget(prev);
   VFX.groundFX.visible=true;
   const u=VFX.groundFX.material.uniforms;
@@ -4750,6 +4787,12 @@ function vfxFrame(dt){
   _sunV.copy(SKY.sunDir.value).multiplyScalar(900).add(camera.position).project(camera);
   const sx=_sunV.x*0.5+0.5,sy=_sunV.y*0.5+0.5;
   matGod.uniforms.uSun.value.set(clamp(sx,-0.4,1.4),clamp(sy,-0.4,1.4));
+  // 太阳在画面内才散射，且夜间压到很弱：避免从满屏霓虹亮点拉出杂乱光束、糊掉画面
+  const onScreen=(sx>0.06&&sx<0.94&&sy>0.06&&sy<0.94&&_sunV.z<1)?1:0;
+  const dayAmt=clamp(SKY.sunAmt.value,0,1);
+  const sunVis=onScreen*(0.18+0.82*dayAmt)+0.10;  // 太阳在画面外也留一层极轻的大气散射
+  matComp.uniforms.uSunVis.value=sunVis;
+  matComp.uniforms.uGod.value=Q.god?0.72*sunVis:0.0;
   const u=matComp.uniforms;
   // 运动模糊：车速与转向角速度驱动，节流态/静止强制关（HUD 是 DOM，不受影响）
   camera.getWorldDirection(_camDir);
@@ -4785,7 +4828,7 @@ function vfxFrame(dt){
   }
   // 柔和阴影：跟随车辆并量化到 shadow texel，避免边缘随镜头移动沸腾
   if(Q.shadow&&sunLight.castShadow){
-    const tex=180/Q.shadowSize,qx=Math.round(car.pos.x/tex)*tex,qz=Math.round(car.pos.z/tex)*tex;
+    const tex=124/Q.shadowSize,qx=Math.round(car.pos.x/tex)*tex,qz=Math.round(car.pos.z/tex)*tex;
     const sd=SKY.sunDir.value;
     sunLight.position.set(qx+sd.x*150,Math.max(35,sd.y*150+85),qz+sd.z*150);
     sunLight.target.position.set(qx,0,qz);sunLight.target.updateMatrixWorld();
@@ -4838,24 +4881,45 @@ function vfxWire(){
      uniform float uTime,uWet,uAO,uMud,uRefOn; uniform vec2 uSun;
      void main(){
        vec2 p=vW.xz;
-       float f=fbm(p*0.028),wv=worley(p*0.055);
-       float wet=smoothstep(0.48,0.76,f*0.72+(1.0-wv)*0.28)*uWet;
-       float mud=smoothstep(0.58,0.82,fbm(p*0.075+vec2(11.0,7.0)))*uMud;
-       /* AO：20×20 街区，路宽 16、单元 76，建筑基座脚下的规则暗带（顶点色 AO 的解析等价） */
+       float f=fbm(p*0.028);
+       /* 4 AO：20×20 街区，路宽 16、单元 76，建筑基座脚下的规则暗带（顶点色 AO 的解析等价） */
        float dx=abs(mod(p.x+38.0,76.0)-38.0),dz=abs(mod(p.y+38.0,76.0)-38.0);
        float wall=1.0-smoothstep(9.0,25.0,min(dx,dz));
        float ao=wall*(0.34+0.30*f)*uAO;
-       vec3 col=vec3(0.0);float a=ao+mud*0.26+wet*0.42;
-       if(uRefOn>0.5){
-         vec4 rp=uRefMat*vec4(vW,1.0);vec2 ruv=rp.xy/max(rp.w,0.0001)*0.5+0.5;
-         if(ruv.x>0.0&&ruv.x<1.0&&ruv.y>0.0&&ruv.y<1.0){
-           vec3 refl=texture2D(tReflect,ruv).rgb;
-           col+=refl*wet*0.72;
+       /* 8 泥浆：低频噪声打散，只糊低处，不与湿区/反射混在一起 */
+       float mud=smoothstep(0.58,0.82,fbm(p*0.075+vec2(11.0,7.0)))*uMud;
+       /* 7 平面反射只落在离散小水洼里：worley 细胞中心的小圆斑，不再铺满整条路。
+          Fresnel + 距离衰减让倒影只在掠射角、近处可见，且强度封顶。 */
+       float pd=1.0-smoothstep(0.024,0.085,worley(p*0.055+vec2(3.7,9.1)));
+       pd*=0.70+0.30*f;
+       vec3 v=normalize(cameraPosition-vW);
+       float fres=pow(1.0-clamp(v.y,0.0,1.0),2.2);
+       float dist=length(cameraPosition.xz-p);
+       float fall=1.0-smoothstep(35.0,110.0,dist);
+       float puddle=pd*uWet*(0.20+0.80*fres)*fall;
+       vec3 refl=vec3(0.0);
+       if(uRefOn>0.5&&puddle>0.012){
+         vec4 rp=uRefMat*vec4(vW,1.0);
+         vec2 ruv=rp.xy/max(rp.w,0.0001)*0.5+0.5;
+         if(ruv.x>0.002&&ruv.x<0.998&&ruv.y>0.002&&ruv.y<0.998){
+           // 4-tap 低分辨率模糊：水洼倒影本就柔，硬边是「莫名奇妙」的主要观感来源
+           vec2 e=vec2(0.0035,0.0035);
+           refl=(texture2D(tReflect,ruv).rgb
+                +texture2D(tReflect,ruv+vec2(e.x,0.0)).rgb
+                +texture2D(tReflect,ruv-vec2(e.x,0.0)).rgb
+                +texture2D(tReflect,ruv+vec2(0.0,e.y)).rgb)*0.25;
+           // 去饱和并强制冷调：倒影只剩湿地上零星的霓虹/天光，不再出现暖色楼影或整片天空块
+           float rl=dot(refl,vec3(0.299,0.587,0.114));
+           refl=vec3(rl*0.40,rl*0.60,rl*0.90);
          }
        }
-       col+=vec3(0.04,0.07,0.11)*wet;               // 湿路面偏冷的底色
-       col=mix(col,vec3(0.16,0.12,0.08),mud*0.75);  // 泥斑暖棕
-       gl_FragColor=vec4(col/(1.0+a*0.6),clamp(a*(1.0-uRefOn*wet*0.35),0.0,0.82));
+       /* AO 用暗色压暗、湿区用冷亮色提亮，两者按水洼权重互斥，不再叠成脏灰 */
+       vec3 dark=vec3(0.018,0.028,0.052);
+       vec3 lite=vec3(0.085,0.135,0.20)+refl*0.22;
+       vec3 col=mix(dark,lite,clamp(puddle*1.4,0.0,1.0));
+       col=mix(col,vec3(0.16,0.12,0.08),mud*0.55);
+       float alpha=clamp(ao*0.52+puddle*0.22+mud*0.20,0.0,0.58);
+       gl_FragColor=vec4(col,alpha);
      }`});
   const fxMesh=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,WORLD),fxMat);
   fxMesh.rotation.x=-Math.PI/2;fxMesh.position.y=0.012;fxMesh.renderOrder=2;
@@ -4863,8 +4927,10 @@ function vfxWire(){
   /* 6 柔和阴影：单盏方向光 + PCF，只有玩家车投射，跟随车辆并做纹素对齐 */
   sunLight.castShadow=true;
   sunLight.shadow.mapSize.set(1024,1024);
-  sunLight.shadow.camera.left=-90;sunLight.shadow.camera.right=90;
-  sunLight.shadow.camera.top=90;sunLight.shadow.camera.bottom=-90;
+  // 阴影相机只罩近场：避免一栋楼投出横跨大半屏的硬边斜影
+  sunLight.shadow.camera.left=-62;sunLight.shadow.camera.right=62;
+  sunLight.shadow.camera.top=62;sunLight.shadow.camera.bottom=-62;
+  sunLight.shadow.radius=2.6;
   sunLight.shadow.camera.near=1;sunLight.shadow.camera.far=420;
   sunLight.shadow.bias=-0.0005;sunLight.shadow.normalBias=0.035;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
@@ -4944,7 +5010,7 @@ function vfxApplyQ(){
   if(!VFX.groundFX)return;
   const u=VFX.groundFX.material.uniforms;
   // 4 AO：墙脚解析暗带 + 接触暗化；超级档 Q.ssao 时加强遮蔽并露出软接触阴影
-  u.uWet.value=Q.rough?0.72:0.38;
+  u.uWet.value=Q.rough?0.52:0.30;
   u.uAO.value=Q.ao?(Q.ssao?0.84:0.62):0.0;
   if(contactShadow)contactShadow.visible=!!Q.ssao;
   u.uMud.value=Q.mud?(POST.level===2?0.42:0.28):0.0;
@@ -4963,6 +5029,10 @@ function vfxApplyQ(){
     renderer.shadowMap.type=(POST.level===2&&Q.shadowSize>=2048)?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;
   }
   if(VFX.carMats)for(const b of VFX.carMats)b.normalScale.set(Q.normal?0.12:0.0,Q.normal?0.12:0.0);
+  /* 6 柔和阴影：让近场 InstancedMesh 建筑/树也投影，路面才真的有明暗层次。
+     只在画质档 >=1 且未降级时开，降级第 7 步会关掉，流畅档不付这份 DC。 */
+  const cast=Q.level>=1&&Q.step<7;
+  for(const st of streams)if(st.mesh.castShadow!==cast)st.mesh.castShadow=cast;
 }
 
 function blit(mat,target){
@@ -5003,7 +5073,6 @@ function renderFrame(){
   matComp.uniforms.tScene.value=rtScene.texture;
   matComp.uniforms.tBloom.value=rtBlurB.texture;
   matComp.uniforms.tGod.value=Q.god&&rtGod?rtGod.texture:rtBlurB.texture;
-  matComp.uniforms.uGod.value=Q.god?0.62:0.0;
   matComp.uniforms.uBloom.value=POST.strength;
   matComp.uniforms.uTime.value=clockT;
   blit(matComp,null);
@@ -5406,7 +5475,7 @@ window.NC_VFX=()=>({
   groundPBR:!!(VFX.groundMesh&&VFX.groundMesh.material===VFX.groundStd),
   groundFX:!!VFX.groundFX,reflectPasses:VFX.reflectPasses,spawned:VFX.spawned,
   mudLevel:+VFX.mud.toFixed(3),carMats:VFX.carMats?VFX.carMats.size:0,
-  shadowOn:!!(sunLight.castShadow),shadowType:renderer.shadowMap.type,
+  shadowOn:!!(sunLight.castShadow),shadowType:renderer.shadowMap.type,env:envKey,
   godRT:rtGod?[rtGod.width,rtGod.height]:null,
   reflectRT:VFX.reflectRT?[VFX.reflectRT.width,VFX.reflectRT.height]:null,
   calls:sceneCalls,tris:sceneTris,meshes:(()=>{let n=0;scene.traverse(o=>{if(o.isMesh)n++;});return n;})()
@@ -5415,6 +5484,7 @@ window.NC_COMP=()=>({uMB:matComp.uniforms.uMB.value,uMBTaps:matComp.uniforms.uMB
   uGod:matComp.uniforms.uGod.value,uContrast:matComp.uniforms.uContrast.value,
   uFilm:matComp.uniforms.uFilm.value,tGod:!!matComp.uniforms.tGod.value,
   uRefOn:VFX.groundFX?VFX.groundFX.material.uniforms.uRefOn.value:0});
+window.NC_VFX_REFLECT=v=>{Q.reflect=!!v;vfxApplyQ();return Q.reflect;};
 window.NC_VFX_LOCK=v=>{Q.locked=!!v;return Q.locked;};
 window.NC_VFX_DEGRADE=()=>({step:Q.step,cut:Q.degrade()});
 window.NC_VFX_RESET=()=>{Q.reset();return NC_VFX();};
