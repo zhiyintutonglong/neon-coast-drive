@@ -456,6 +456,18 @@ const THREE = {ACESFilmicToneMapping:nt,AddEquation:M,AddOperation:K,AdditiveAni
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 /* ============================================================
    NEON COAST 2 · 通缉之城
    20x20 街区 / 流式实例化 / 警匪追逃 / 通缉星级 / 日夜循环
@@ -4349,7 +4361,8 @@ function netInfoRender(){
   row('DOM 写入',PERF.writes+' 次');
   const V=NC_VFX();
   row('图形特性','12 项 · 档位 '+V.level+' · 已降级 '+V.step+' 步'+(V.order.length?' ('+V.order.join('→')+')':''));
-  row('附加 pass / RT',V.passes+' pass · '+(V.rtBytes/1048576).toFixed(2)+' MB · 粒子 '+V.particles+' · 反射 '+V.reflectPasses+' 次');
+  row('附加 pass / RT',V.passes+' pass · '+(V.rtBytes/1048576).toFixed(2)+' MB · 粒子 '+V.particles+
+    ' · 材质注入 '+V.injected+' · SSAO '+V.aoPasses+' · 遮挡 '+V.occlPasses);
   row('成绩上报','成功 '+m.ok+' · 失败 '+m.fail+' · 待重发 '+m.queue);
   row('上报主机',m.host||m.hosts[0]);
   h+='<div class="nSec">切换房间</div><div class="nRow" style="gap:5px">';
@@ -4582,11 +4595,11 @@ const Q={
     this.mb=lv>=1&&t===0;this.mbTaps=this.mb?(lv===2?12:8):0;
     this.particle=lv>=0;this.particles=lv===2?512:(lv===1?256:128);
     this.ssao=lv===2&&t===0;
-    this.passes=(this.god?1:0)+(this.mb?1:0)+(this.reflect?1:0);
-    this.rtBytes=(this.god?Math.ceil(innerWidth*renderer.getPixelRatio()*0.25)*
-      Math.ceil(innerHeight*renderer.getPixelRatio()*0.25)*4:0)+
-      (this.reflect?Math.ceil(innerWidth*renderer.getPixelRatio()*0.35)*
-       Math.ceil(innerHeight*renderer.getPixelRatio()*0.35)*4:0);
+    // 附加 pass：体积光遮挡+散射 2、运动模糊 1、反射 1、SSAO 1（超级档合计 5，硬上限 6）
+    this.passes=(this.god?2:0)+(this.mb?1:0)+(this.reflect?1:0)+(this.ssao?1:0);
+    const px=innerWidth*renderer.getPixelRatio(),py=innerHeight*renderer.getPixelRatio();
+    const sz=(f)=>Math.max(2,Math.floor(px*f))*Math.max(2,Math.floor(py*f))*4;
+    this.rtBytes=(this.god?sz(0.25)*2:0)+(this.reflect?sz(0.35):0)+(this.ssao?sz(0.5):0);
     // 同步后重放已发生的降级，避免 DRS/切档把砍掉的 pass 又打开
     for(let i=0;i<this.step;i++){const k=this.degradeOrder[i];if(k==='drs')continue;this._apply(k);}
     vfxApplyQ();
@@ -4637,12 +4650,16 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
   uVig:{value:0.24},uGrain:{value:0.006},uExposure:{value:1.30},
   uCA:{value:0.0012},uSharp:{value:0.0},uSat:{value:1.0},uTexel:{value:new THREE.Vector2(1/1024,1/1024)},
   uGrade:{value:0.0},uStreak:{value:0.0},uHalation:{value:0.0},
-  tGod:{value:null},uGod:{value:0.0},uSunVis:{value:0.0},uMB:{value:0.0},uMBTaps:{value:0.0},
+  tGod:{value:null},tAO:{value:null},tDepth:{value:null},uAO:{value:0.0},
+  uGod:{value:0.0},uSunVis:{value:0.0},uMB:{value:0.0},uMBTaps:{value:0.0},
   uMBDir:{value:new THREE.Vector2(0,0)},uLift:{value:new THREE.Vector3(0,0,0)},
-  uGain:{value:new THREE.Vector3(1,1,1)},uContrast:{value:1.0},uFilm:{value:0.0}},
+  uGain:{value:new THREE.Vector3(1,1,1)},uContrast:{value:1.0},uFilm:{value:0.0},
+  uShadowTint:{value:new THREE.Vector3(1,1,1)},uMidTint:{value:new THREE.Vector3(1,1,1)},
+  uHighTint:{value:new THREE.Vector3(1,1,1)},uWheel:{value:0.0}},
   vertexShader:VERT,fragmentShader:NOISE_GLSL+`varying vec2 vUv;
-  uniform sampler2D tScene,tBloom,tGod; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
-  uniform float uGrade,uStreak,uHalation,uGod,uSunVis,uMB,uMBTaps,uContrast,uFilm;
+  uniform sampler2D tScene,tBloom,tGod,tAO,tDepth; uniform float uBloom,uTime,uVig,uGrain,uExposure,uCA,uSharp,uSat;
+  uniform float uGrade,uStreak,uHalation,uGod,uSunVis,uMB,uMBTaps,uContrast,uFilm,uAO,uWheel;
+  uniform vec3 uShadowTint,uMidTint,uHighTint;
   uniform vec2 uTexel,uMBDir; uniform vec3 uLift,uGain;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
   vec3 lin2srgb(vec3 c){ return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,step(vec3(0.0031308),c)); }
@@ -4679,7 +4696,11 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
       for(int i=1;i<=12;i++){
         if(float(i)>uMBTaps)break;
         float t=float(i)/uMBTaps;
-        acc+=texture2D(tScene,uv-dir*t*uMB).rgb;n+=1.0;
+        vec2 su=uv-dir*t*uMB;
+        /* 11 深度感知：跨过前景/背景边界的样本不计入，避免近处物体被远处拖影污染 */
+        float dd=abs(texture2D(tDepth,uv).x-texture2D(tDepth,su).x);
+        float keep=1.0-smoothstep(0.0006,0.006,dd);
+        acc+=texture2D(tScene,su).rgb*keep;n+=keep;
       }
       c=mix(c,acc/n,clamp(uMB,0.0,0.85));
     }
@@ -4700,6 +4721,8 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
     float god=0.0;
     if(uGod>0.001){vec3 gr=texture2D(tGod,uv).rgb;god=clamp(dot(gr,vec3(0.333)),0.0,1.0);
       c+=gr*uGod*uSunVis;}
+    /* 4 屏幕空间 AO：只压暗线性色的间接部分，ACES 之前乘，符合 PBR 顺序 */
+    if(uAO>0.001){float ao=texture2D(tAO,uv).r;c*=mix(1.0,ao,uAO);}
     // 高光软滚降：ACES 前先压掉过曝的死白，霓虹核心保留颜色而不是变一片白
     float mx=max(c.r,max(c.g,c.b));
     if(mx>1.0)c*=mix(1.0,(1.0+log(mx))/mx,0.55);
@@ -4718,6 +4741,10 @@ const matComp=new THREE.ShaderMaterial({uniforms:{
     /* 12 电影调色：三向色轮(lift/gain) + 对比 + 胶片 S 曲线，与 ACES/分级/暗角
        同处一个 uber pass，不新增任何全屏读写。 */
     c=c*uGain+uLift*(1.0-l);
+    /* 12 三段色轮：暗部/中间调/高光分别染色，才是真正的电影分色（split toning） */
+    vec3 tint=mix(uShadowTint,uMidTint,smoothstep(0.0,0.52,l));
+    tint=mix(tint,uHighTint,smoothstep(0.48,1.0,l));
+    c*=mix(vec3(1.0),tint,uWheel);
     c=(c-0.5)*uContrast+0.5;
     if(uFilm>0.001)c=mix(c,c*c*(3.0-2.0*c),uFilm);
     float vg=clamp(1.0-uVig*dot(d,d)*1.55,0.0,1.0);
@@ -4760,15 +4787,21 @@ function vfxReflect(){
   c.lookAt(p.x+d.x,-p.y-d.y,p.z+d.z);
   c.fov=camera.fov;c.aspect=camera.aspect;c.near=camera.near;c.far=camera.far;
   c.updateProjectionMatrix();c.updateMatrixWorld();
+  /* 7 平面反射的完整实现：Eric Lengyel 斜截头体投影，把近裁剪面直接压到反射平面 y=0.012。
+     比全局 clippingPlanes 更正确——反射几何与深度天然一致，无需逐物体裁剪，
+     也不会把地面背面/海面/天空球内侧渲进反射图（那是「莫名倒影」的根因）。 */
+  const M=c.projectionMatrix.elements;
+  const cp=new THREE.Vector4(0,1,0,-0.012)
+    .applyMatrix4(new THREE.Matrix4().copy(c.matrixWorldInverse).invert().transpose());
+  const sgn=v=>v>0?1:(v<0?-1:0);
+  const qx=(sgn(cp.x)+M[8])/M[0],qy=(sgn(cp.y)+M[9])/M[5];
+  const qz=-1,qw=(1+M[10])/M[14];
+  const k=2/(cp.x*qx+cp.y*qy+cp.z*qz+cp.w*qw);
+  M[2]=cp.x*k;M[6]=cp.y*k;M[10]=cp.z*k+1-0.003;M[14]=cp.w*k;
   VFX.refMat.copy(VFX.refBias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
   VFX.groundFX.visible=false;
   const prev=renderer.getRenderTarget();
-  /* 关键：镜像相机在 y<0，不加地平面裁剪就会看到地面背面、海面与天空球内侧，
-     那些「地下几何」被投到湿地面上就是屏幕下方莫名其妙的楼的倒影。 */
-  if(!VFX.clipPlane)VFX.clipPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0.012);
-  renderer.clippingPlanes=[VFX.clipPlane];
   renderer.setRenderTarget(VFX.reflectRT);renderer.clear();renderer.render(scene,c);
-  renderer.clippingPlanes=[];
   renderer.setRenderTarget(prev);
   VFX.groundFX.visible=true;
   const u=VFX.groundFX.material.uniforms;
@@ -4806,9 +4839,18 @@ function vfxFrame(dt){
   u.uGain.value.set(1.02,1.00,0.99);
   u.uContrast.value=lv===0?1.0:1.045;
   u.uFilm.value=lv===2?0.22:(lv===1?0.10:0);
+  // 昼夜联动的三段色轮：黄昏暖高光/冷阴影，夜间深蓝阴影/冷白高光
+  const nightAmt=clamp(1.0-SKY.sunAmt.value,0,1),duskAmt=clamp(SKY.dusk.value,0,1);
+  u.uShadowTint.value.set(1.0-nightAmt*0.10,1.0+nightAmt*0.01,1.0+0.13*nightAmt+0.05*duskAmt);
+  u.uMidTint.value.set(1.0+duskAmt*0.03,1.0,1.0-nightAmt*0.02);
+  u.uHighTint.value.set(1.0+0.06*duskAmt+0.02*nightAmt,1.0-0.02*duskAmt,1.0-0.10*duskAmt+0.03*nightAmt);
+  u.uWheel.value=lv===0?0.35:(lv===1?0.62:0.85);
   // 泥污：车速×湿区系数积分，仅驱动泥斑偏移与法线强弱；不改抓地/碰撞/车重
   const wet=0.35+0.35*Math.abs(Math.sin(car.pos.x*0.021)*Math.cos(car.pos.z*0.017));
   VFX.mud=clamp(VFX.mud+Math.abs(car.v)*dt*0.00042*wet,0,1);
+  // 1/8 材质内程序化层：泥污量随行驶累积，噪声幅度按画质档收敛
+  VFX.uMudAmt.value=VFX.mud*(POST.level===2?0.95:(POST.level===1?0.62:0.28));
+  VFX.uNoiseAmt.value=POST.level===2?1.0:(POST.level===1?0.65:0.30);
   if(VFX.carMats&&clockT-VFX.mudAt>1.2){
     VFX.mudAt=clockT;
     VFX.mudMap.offset.y=(VFX.mud*0.35)%1;
@@ -4819,12 +4861,23 @@ function vfxFrame(dt){
   if(Q.particle&&clockT-VFX.lastSpawn>0.075){
     VFX.lastSpawn=clockT;
     const sp=Math.abs(car.v);
+    const hx=-Math.sin(car.yaw),hz=-Math.cos(car.yaw);
     if(sp>4){
-      const hx=-Math.sin(car.yaw),hz=-Math.cos(car.yaw);
       vfxParticleSpawn(0,car.pos.x-hx*2.2,0.35,car.pos.z-hz*2.2,0.55+Math.random()*0.4);
       if(input.drift&&sp>18)vfxParticleSpawn(1,car.pos.x+hx*1.4,0.22,car.pos.z+hz*1.4,0.4);
       if(wet>0.55&&sp>30)vfxParticleSpawn(2,car.pos.x-hx*2,0.18,car.pos.z-hz*2,0.5);
     }
+    /* 撞击火花：车速骤降说明发生碰撞，喷一簇短命火星（纯视觉，不改物理） */
+    if(VFX.lastV-sp>11){
+      for(let k=0;k<6;k++)vfxParticleSpawn(1,car.pos.x+(Math.random()-0.5)*2.4,
+        0.3+Math.random()*0.5,car.pos.z+(Math.random()-0.5)*2.4,0.28+Math.random()*0.25);
+      VFX.impact=(VFX.impact||0)+1;
+    }
+    /* 环境浮尘/霓虹微粒：低速也有，夜间更密，给静止画面一点空气感 */
+    if(Math.random()<(0.16+nightAmt*0.14))vfxParticleSpawn(3,
+      car.pos.x+(Math.random()-0.5)*16,0.4+Math.random()*2.2,car.pos.z+(Math.random()-0.5)*16,
+      1.3+Math.random()*1.1);
+    VFX.lastV=sp;
   }
   // 柔和阴影：跟随车辆并量化到 shadow texel，避免边缘随镜头移动沸腾
   if(Q.shadow&&sunLight.castShadow){
@@ -4838,6 +4891,52 @@ function modalActive(){return $('rankPanel').classList.contains('show')||
   $('netPanel').classList.contains('show')||$('p2pPanel').classList.contains('show')||
   (typeof menuOpen!=='undefined'&&menuOpen);}
 
+
+/* ============ V4.9.2：深度驱动的真实屏幕空间特性 ============
+   rtScene 挂 DepthTexture，让 4/10/11 三项从「近似」升级为真实实现：
+   4  → 半分辨率 8tap 屏幕空间 AO（HBAO 简化，深度差驱动）
+   10 → 太阳可见性图（深度判定天空）+ 径向散射，才是真 god rays
+   11 → 运动模糊按深度剔除跨物体拖影，而非整屏方向模糊
+   三者共用一张深度图，不额外重绘场景，不引 addon。 */
+const matAO=new THREE.ShaderMaterial({uniforms:{tDepth:{value:null},
+  uNear:{value:0.1},uFar:{value:1200},uRadius:{value:0.022},uStrength:{value:0.85},
+  uTexel:{value:new THREE.Vector2(1/512,1/512)}},
+  vertexShader:VERT,fragmentShader:NOISE_GLSL+`varying vec2 vUv; uniform sampler2D tDepth;
+  uniform float uNear,uFar,uRadius,uStrength; uniform vec2 uTexel;
+  float lin(float d){float z=d*2.0-1.0;return (2.0*uNear*uFar)/(uFar+uNear-z*(uFar-uNear));}
+  void main(){
+    float d0=lin(texture2D(tDepth,vUv).x);
+    // 8 方向黄金角螺旋，IGN 抖动旋转采样核，避免固定带状伪影
+    float ang=ign(vUv/uTexel)*6.2831;
+    float occ=0.0;
+    for(int i=0;i<8;i++){
+      float fi=float(i);
+      float a=ang+fi*2.399963;
+      float r=uRadius*(0.35+0.65*(fi+1.0)/8.0);
+      vec2 o=vec2(cos(a),sin(a))*r;
+      float ds=lin(texture2D(tDepth,clamp(vUv+o,0.0,1.0)).x);
+      // 采样点比中心更近（更靠前）→ 该方向被遮挡；深度差在半径内才有效
+      float diff=d0-ds;
+      float w=3.0+d0*0.05;
+      occ+=step(0.02,diff)*(1.0-smoothstep(0.02,w,diff));
+    }
+    float ao=clamp(1.0-occ/8.0*uStrength,0.0,1.0);
+    gl_FragColor=vec4(vec3(ao),1.0);
+  }`,depthTest:false,depthWrite:false});
+/* 太阳可见性图：只有深度=远（天空）的位置才透出太阳盘，
+   前景建筑/树/车自然形成剪影 —— 经典屏幕空间体积光的遮挡输入。 */
+const matOcclusion=new THREE.ShaderMaterial({uniforms:{tDepth:{value:null},
+  uSun:{value:new THREE.Vector2(0.5,0.4)},uSunAmt:{value:1.0}},
+  vertexShader:VERT,fragmentShader:`varying vec2 vUv; uniform sampler2D tDepth;
+  uniform vec2 uSun; uniform float uSunAmt;
+  void main(){
+    float sky=smoothstep(0.986,1.0,texture2D(tDepth,vUv).x);
+    float r=length((vUv-uSun)*vec2(1.0,1.0));
+    float disk=exp(-r*r*72.0)*0.72+exp(-r*r*9.0)*0.28;
+    gl_FragColor=vec4(vec3(disk*sky*uSunAmt),1.0);
+  }`,depthTest:false,depthWrite:false});
+let rtAO=null,rtOccl=null,rtDepthTex=null;
+
 function resizePost(){
   const w=Math.max(2,Math.floor(innerWidth*renderer.getPixelRatio())),
         h=Math.max(2,Math.floor(innerHeight*renderer.getPixelRatio()));
@@ -4845,19 +4944,29 @@ function resizePost(){
   [rtScene,rtBright,rtBlurA,rtBlurB].forEach(rt=>rt&&rt.dispose());
   rtScene=new THREE.WebGLRenderTarget(w,h,rtOpt);
   rtScene.samples=4;   // WebGL2 MSAA：不糊边缘的抗锯齿
+  // 深度纹理：SSAO / 太阳遮挡 / 运动模糊深度感知共用，不额外重绘场景
+  if(rtDepthTex)rtDepthTex.dispose();
+  rtDepthTex=new THREE.DepthTexture(w,h);
+  rtScene.depthTexture=rtDepthTex;
   rtBright=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurA=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   rtBlurB=new THREE.WebGLRenderTarget(bw,bh,rtOpt);
   // 体积光 0.25×、平面反射 0.35×：两张附属 RT，总量约 2MB（1280×720 等效）
   const gw=Math.max(2,Math.floor(w*0.25)),gh=Math.max(2,Math.floor(h*0.25));
   if(rtGod)rtGod.dispose();rtGod=new THREE.WebGLRenderTarget(gw,gh,rtOpt);
+  if(rtOccl)rtOccl.dispose();rtOccl=new THREE.WebGLRenderTarget(gw,gh,rtOpt);
+  const aw=Math.max(2,Math.floor(w*0.5)),ah=Math.max(2,Math.floor(h*0.5));
+  if(rtAO)rtAO.dispose();rtAO=new THREE.WebGLRenderTarget(aw,ah,rtOpt);
+  matAO.uniforms.uTexel.value.set(1/aw,1/ah);
   if(VFX.reflectRT)VFX.reflectRT.setSize(Math.max(2,Math.floor(w*0.35)),Math.max(2,Math.floor(h*0.35)));
   matComp.uniforms.uTexel.value.set(1/w,1/h);
 }
 
 /* ---------- 12 项特性：场景侧接线 ---------- */
 const VFX={maps:null,groundFX:null,reflectRT:null,reflectCam:null,refMat:new THREE.Matrix4(),
-  particles:null,pCursor:0,spawned:0,mud:0,mudAt:0,lastSpawn:0,reflectPasses:0,shadowDC:0};
+  particles:null,pCursor:0,spawned:0,mud:0,mudAt:0,lastSpawn:0,reflectPasses:0,shadowDC:0,
+  uMudAmt:{value:0},uNoiseAmt:{value:1},carShaders:new Set(),surfaceMats:new Set(),
+  aoPasses:0,occlPasses:0,lastV:0,impact:0};
 function vfxWire(){
   VFX.maps=genSurfaceMaps(256);   // 256²：高画质/超级档共用，显存约 768KB
   const M=VFX.maps;
@@ -4915,7 +5024,7 @@ function vfxWire(){
        }
        /* AO 用暗色压暗、湿区用冷亮色提亮，两者按水洼权重互斥，不再叠成脏灰 */
        vec3 dark=vec3(0.018,0.028,0.052);
-       vec3 lite=vec3(0.085,0.135,0.20)+refl*0.22;
+       vec3 lite=vec3(0.085,0.135,0.20)+refl*0.42;
        vec3 col=mix(dark,lite,clamp(puddle*1.4,0.0,1.0));
        col=mix(col,vec3(0.16,0.12,0.08),mud*0.55);
        float alpha=clamp(ao*0.52+puddle*0.22+mud*0.20,0.0,0.58);
@@ -4967,7 +5076,7 @@ function vfxWire(){
         float sz=(0.16+0.62*k)*alive;
         mv.xy+=position.xy*sz;
         gl_Position=projectionMatrix*mv;
-        vCol=kind<1.0?vec3(0.45,0.62,0.78):(kind<2.0?vec3(1.0,0.65,0.22):vec3(0.55,0.45,0.32));
+        vCol=kind<1.0?vec3(0.45,0.62,0.78):(kind<2.0?vec3(1.0,0.65,0.22):(kind<3.0?vec3(0.55,0.45,0.32):vec3(0.40,0.75,0.95)));
         vFade=(1.0-k)*alive*0.72;
       }`,
     fragmentShader:`varying vec2 vUv; varying vec3 vCol; varying float vFade;
@@ -4983,6 +5092,7 @@ function vfxWire(){
   /* vfxWire 在场景构建之后执行，把此前 makeCar 已建好的车漆材质也接入泥斑/法线/粗糙度 */
   scene.traverse(o=>{if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial&&
       o.material.metalness===0.58&&o.material.roughness===0.27)vfxMudBody(o.material);});
+  vfxWireSurfaces();
   VFX_READY=true;
   vfxApplyQ();
 }
@@ -4990,9 +5100,28 @@ function vfxWire(){
 function vfxMudBody(body){
   if(!VFX.carMats||VFX.carMats.has(body))return;
   VFX.carMats.add(body);
-  body.map=VFX.mudMap;body.roughnessMap=VFX.roughCar;body.normalMap=VFX.normalCar;
+  /* 2/3 法线与粗糙度贴图 + 1/8 材质内世界空间噪声/泥污（不再用泥斑色图整体压暗车漆） */
+  body.roughnessMap=VFX.roughCar;body.normalMap=VFX.normalCar;
   body.normalScale=new THREE.Vector2(0.12,0.12);body.roughness=1.0;
+  injectSurface(body,{kind:'paint'});
   body.needsUpdate=true;
+}
+/* 把所有 PBR 表面纳入第 2/3 项的覆盖面，而不只是地面与车漆 */
+function vfxWireSurfaces(){
+  /* 建筑立面（Lambert/InstancedMesh）：程序化噪音污渍 + 微法线扰动，启动即注入 */
+  injectSurface(bMat,{kind:'building'});
+  /* 其余 PBR 表面分批延迟注入：onBeforeCompile 会各编译一套 shader 变体，
+     一次性全注入会把冷启动首帧拖长 5~10 秒（无头软件渲染下实测）。
+     分 3 批、在可玩之后逐个挂上，玩家感知不到，启动时间回到 V4.9.1 水平。 */
+  const list=[MAT.glass,MAT_CROWN,pedBody,peerMat,peerTop];
+  list.forEach((m,i)=>setTimeout(()=>{
+    if(!m||VFX.surfaceMats.has(m))return;
+    VFX.surfaceMats.add(m);
+    if(m!==MAT.glass){m.normalMap=VFX.normalCar;m.roughnessMap=VFX.roughCar;
+      if(m===MAT_CROWN)m.normalScale=new THREE.Vector2(0.10,0.10);}
+    injectSurface(m,{kind:m===MAT.glass?'glass':'surface'});
+    m.needsUpdate=true;
+  },2200+i*320));
 }
 function vfxParticleSpawn(kind,x,y,z,life){
   const P=VFX.particles;if(!P||!Q.particle)return;
@@ -5006,6 +5135,68 @@ function vfxParticleSpawn(kind,x,y,z,life){
   VFX.spawned++;
 }
 /* Q 变化后同步所有消费端（唯一的接线点） */
+
+/* ============ V4.9.2：让程序化噪音/泥浆遮罩真正进入材质本体 ============
+   之前噪音只活在地面 FX 与贴图生成里，泥污只是车漆一张 map。
+   现在用 onBeforeCompile 注入 Standard/Lambert 材质：世界空间 fbm 驱动立面污渍、
+   triplanar + 低处衰减 + 朝上权重驱动泥浆，并扰动法线与粗糙度。 */
+function injectSurface(mat,opts){
+  if(mat.userData.ncInjected)return;
+  mat.userData.ncInjected=true;
+  const kind=opts.kind||'paint';
+  mat.customProgramCacheKey=()=>'ncSurface_'+kind;
+  mat.onBeforeCompile=sh=>{
+    sh.uniforms.uMudAmt=VFX.uMudAmt;
+    sh.uniforms.uNoiseAmt=VFX.uNoiseAmt;
+    sh.vertexShader='varying vec3 vNWPos; varying vec3 vNWNor;\n'+sh.vertexShader.replace(
+      '#include <worldpos_vertex>',
+      `#include <worldpos_vertex>
+       #ifdef USE_INSTANCING
+         vec4 ncW=modelMatrix*instanceMatrix*vec4(transformed,1.0);
+         vNWNor=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
+       #else
+         vec4 ncW=modelMatrix*vec4(transformed,1.0);
+         vNWNor=normalize(mat3(modelMatrix)*objectNormal);
+       #endif
+       vNWPos=ncW.xyz;`);
+    sh.fragmentShader='varying vec3 vNWPos; varying vec3 vNWNor; uniform float uMudAmt,uNoiseAmt;\n'
+      +NOISE_GLSL+sh.fragmentShader;
+    /* 1 程序化噪音：世界空间三平面 fbm，立面/车漆的低频污渍与色差 */
+    const common=`
+      vec3 wp=vNWPos;
+      float nA=fbm(wp.xz*0.11+wp.y*0.047);
+      float nB=fbm(wp.zy*0.13+wp.x*0.053);
+      float nC=fbm(wp.xy*0.12+wp.z*0.058);
+      vec3 wn=abs(normalize(vNWNor));
+      float nz=(nA*wn.y+nB*wn.x+nC*wn.z)/(wn.x+wn.y+wn.z+0.0001);
+      /* 8 泥浆遮罩：世界空间 triplanar，低处积、朝上面积、fbm 打散 */
+      float upW=clamp(dot(normalize(vNWNor),vec3(0.0,1.0,0.0)),0.0,1.0);
+      float lowY=1.0-smoothstep(0.22,1.35,wp.y);
+      float mud=lowY*(0.30+0.70*upW)*smoothstep(0.40,0.74,nz)*uMudAmt;
+      float dirt=(nz-0.5)*uNoiseAmt;
+    `;
+    sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>',
+      `#include <color_fragment>\n      ${common}
+      diffuseColor.rgb*=1.0+dirt*0.20;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.115,0.086,0.058),mud*0.82);`);
+    // Lambert 无 roughnessmap_fragment；Standard 才改粗糙度与法线
+    if(sh.fragmentShader.indexOf('#include <roughnessmap_fragment>')>=0){
+      sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+mud*0.55+dirt*0.10,0.04,1.0);`);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        normal=normalize(normal+vec3(dirt*0.10+mud*0.07,mud*0.05,-dirt*0.08));`);
+    }else{
+      sh.fragmentShader=sh.fragmentShader.replace('#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+        normal=normalize(normal+vec3(dirt*0.09,mud*0.05,-dirt*0.07));`);
+    }
+    VFX.carShaders.add(sh);
+  };
+  mat.needsUpdate=true;
+}
+
 function vfxApplyQ(){
   if(!VFX.groundFX)return;
   const u=VFX.groundFX.material.uniforms;
@@ -5064,13 +5255,23 @@ function renderFrame(){
     matBlur.uniforms.tDiffuse.value=rtBlurA.texture;
     matBlur.uniforms.uDir.value.set(0,3.2/rtBright.height);blit(matBlur,rtBlurB);
   }
-  // 10 体积光：复用亮度提取图做径向散射，输出到 0.25× RT
-  if(Q.god&&rtGod){
-    matGod.uniforms.tSrc.value=rtBright.texture;
+  // 4 真·屏幕空间 AO：半分辨率 8tap，仅超级档；4/10/11 共用同一张深度图
+  matAO.uniforms.tDepth.value=rtDepthTex;
+  matAO.uniforms.uNear.value=camera.near;matAO.uniforms.uFar.value=camera.far;
+  matOcclusion.uniforms.tDepth.value=rtDepthTex;
+  if(Q.ssao&&rtAO){blit(matAO,rtAO);VFX.aoPasses++;}
+  // 10 体积光：先出太阳可见性图（深度判天空，前景自然剪影），再径向散射
+  if(Q.god&&rtGod&&rtOccl){
+    matOcclusion.uniforms.uSun.value.copy(matGod.uniforms.uSun.value);
+    blit(matOcclusion,rtOccl);VFX.occlPasses++;
+    matGod.uniforms.tSrc.value=rtOccl.texture;
     matGod.uniforms.uTaps.value=Q.godTaps;
     blit(matGod,rtGod);
   }
   matComp.uniforms.tScene.value=rtScene.texture;
+  matComp.uniforms.tDepth.value=rtDepthTex;
+  matComp.uniforms.tAO.value=Q.ssao&&rtAO?rtAO.texture:rtBright.texture;
+  matComp.uniforms.uAO.value=Q.ssao?0.72:0.0;
   matComp.uniforms.tBloom.value=rtBlurB.texture;
   matComp.uniforms.tGod.value=Q.god&&rtGod?rtGod.texture:rtBlurB.texture;
   matComp.uniforms.uBloom.value=POST.strength;
@@ -5471,11 +5672,14 @@ window.NC_VFX=()=>({
   noise:Q.noise,normal:Q.normal,rough:Q.rough,ao:Q.ao,env:Q.env,shadow:Q.shadow,
   reflect:Q.reflect,mud:Q.mud,particle:Q.particle,god:Q.god,mb:Q.mb,grade:Q.grade,
   godTaps:Q.godTaps,mbTaps:Q.mbTaps,shadowSize:Q.shadowSize,particles:Q.particles,ssao:Q.ssao,
-  passes:Q.passes,rtBytes:Q.rtBytes,maps:VFX.maps?VFX.maps.size:0,
+  passes:Q.passes,rtBytes:Q.rtBytes,depth:!!rtDepthTex,maps:VFX.maps?VFX.maps.size:0,
   groundPBR:!!(VFX.groundMesh&&VFX.groundMesh.material===VFX.groundStd),
   groundFX:!!VFX.groundFX,reflectPasses:VFX.reflectPasses,spawned:VFX.spawned,
   mudLevel:+VFX.mud.toFixed(3),carMats:VFX.carMats?VFX.carMats.size:0,
   shadowOn:!!(sunLight.castShadow),shadowType:renderer.shadowMap.type,env:envKey,
+  injected:VFX.carShaders.size,surfaceMats:VFX.surfaceMats.size,
+  mudAmt:+VFX.uMudAmt.value.toFixed(3),noiseAmt:VFX.uNoiseAmt.value,
+  aoPasses:VFX.aoPasses,occlPasses:VFX.occlPasses,impact:VFX.impact,
   godRT:rtGod?[rtGod.width,rtGod.height]:null,
   reflectRT:VFX.reflectRT?[VFX.reflectRT.width,VFX.reflectRT.height]:null,
   calls:sceneCalls,tris:sceneTris,meshes:(()=>{let n=0;scene.traverse(o=>{if(o.isMesh)n++;});return n;})()
@@ -5484,6 +5688,11 @@ window.NC_COMP=()=>({uMB:matComp.uniforms.uMB.value,uMBTaps:matComp.uniforms.uMB
   uGod:matComp.uniforms.uGod.value,uContrast:matComp.uniforms.uContrast.value,
   uFilm:matComp.uniforms.uFilm.value,tGod:!!matComp.uniforms.tGod.value,
   uRefOn:VFX.groundFX?VFX.groundFX.material.uniforms.uRefOn.value:0});
+window.NC_VFX_PUDDLE=v=>{if(VFX.groundFX){VFX.groundFX.material.uniforms.uWet.value=v;
+  VFX.groundFX.material.uniforms.uAO.value=0;VFX.groundFX.material.uniforms.uMud.value=0;}return v;};
+window.NC_VFX_AO=v=>{Q.ssao=!!v;vfxApplyQ();return Q.ssao;};
+window.NC_VFX_DEPTH=()=>({tex:!!rtDepthTex,aoRT:rtAO?[rtAO.width,rtAO.height]:null,
+  occlRT:rtOccl?[rtOccl.width,rtOccl.height]:null,ssao:Q.ssao,uAO:matComp.uniforms.uAO.value});
 window.NC_VFX_REFLECT=v=>{Q.reflect=!!v;vfxApplyQ();return Q.reflect;};
 window.NC_VFX_LOCK=v=>{Q.locked=!!v;return Q.locked;};
 window.NC_VFX_DEGRADE=()=>({step:Q.step,cut:Q.degrade()});
@@ -5564,7 +5773,7 @@ function lbFlushNow(){
        lbArchive → 入队 → 多主机上报，国内网络下全部失败，面板就一直显示
        「还没传出去 · 待重发」，玩家以为上传失败、反复打开链接反复试。
        先查同源权威档：命中就直接确认，不发包、不入队。 */
-    fetchT(LB_ARCHIVE+'?t='+Date.now(),{cache:'no-store'},3500)
+    fetchT(LB_ARCHIVE+'?t='+Date.now(),{cache:'no-store'},6000)
       .then(r=>r.ok?r.json():null).then(doc=>{
         const pool=doc?[...(doc.entries||[]),...(doc.live||[])]:[];
         const hit=pool.find(e=>lbAckHit(e,rec));
@@ -5598,12 +5807,18 @@ function lbFlushNow(){
         clearURL();
         toast((fresh?'成绩码已补投 ':'成绩码已在本机 · ')+rec.t.toFixed(1)+'s',2.4);
       }).catch(()=>{
-        // 同源档也拉不到：仍保留兜底补投，绝不因为一次查询失败吞掉成绩
+        // 同源权威档暂时拉不到：成绩绝不吞掉，留本机档 + 队列等自动补发。
+        // 旧无成绩号的成绩码无法区分「就是榜上那单」和「又跑了一单恰好同耗时」，
+        // 这里同样给出明确出路，避免弱网下玩家反复开链接试上传。
         const fresh=lbMineAdd(rec);
-        lbHandle(rec,true);lbPersist();
-        if(fresh){lbArchive(rec);lbFlushNow();}
+        lbHandle(rec,true);lbPersist();lbQueueRebuild();
+        if(fresh)lbFlushNow();
+        if(!rec.j){
+          lbMeta2.sameTimeChoice={t:rec.t,n:lbNorm(rec.n),id:rec.id,at:Date.now()};
+          toast('成绩码 '+rec.t.toFixed(1)+'s 已保留，权威档暂时拉不到。若这是新跑的一单，到榜单点「同耗时新单补上榜」',4.5);
+          if($('rankPanel').classList.contains('show'))renderRank();
+        }else toast('成绩码 '+rec.t.toFixed(1)+'s 已在本机 · 联网后自动补发',2.8);
         clearURL();
-        toast('成绩码 '+rec.t.toFixed(1)+'s 已在本机 · 联网后自动补发',2.8);
       });
   },200);
 })();
